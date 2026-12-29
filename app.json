@@ -69,7 +69,8 @@
           "bluetoothAlwaysPermission": "允许常院通使用蓝牙连接宿舍门锁完成近场开锁。"
         }
       ],
-      "./plugins/with-paper-fonts"
+      "./plugins/with-paper-fonts",
+      "./plugins/with-android-queries"
     ]
   }
 }

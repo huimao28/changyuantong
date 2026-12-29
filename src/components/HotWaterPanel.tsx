@@ -52,7 +52,7 @@ interface HotWaterConfig {
 }
 
 const DEFAULT_CONFIG: HotWaterConfig = {
-  yixiaoyuanPackage: 'com.newcapec.mobile.ncp',
+  yixiaoyuanPackage: 'cn.com.yunma.school.app',
   yixiaoyuanScheme: '',
   laundryLabel: LAUNDRY_WECHAT_NAME,
   laundryTarget: '',
@@ -78,6 +78,18 @@ async function launchExternalApp(options: {
     }
   }
   if (Platform.OS === 'android' && packageName) {
+    const intentUris = [
+      `intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${packageName};end`,
+      `intent://#Intent;package=${packageName};end`,
+    ]
+    for (const uri of intentUris) {
+      try {
+        await Linking.openURL(uri)
+        return
+      } catch {
+        /* 尝试下一个拉起方式 */
+      }
+    }
     try {
       await IntentLauncher.startActivityAsync('android.intent.action.MAIN', {
         packageName,
@@ -85,12 +97,7 @@ async function launchExternalApp(options: {
       })
       return
     } catch {
-      try {
-        await Linking.openURL(`intent://#Intent;package=${packageName};end`)
-        return
-      } catch {
-        /* 尝试兜底地址 */
-      }
+      /* 尝试兜底地址 */
     }
   }
   if (fallbackUrl) {
@@ -105,8 +112,8 @@ async function launchExternalApp(options: {
   appAlert(
     `未检测到「${label}」`,
     packageName
-      ? `未能直接拉起 ${label}（包名：${packageName}）。请确认手机已安装该应用，或在下方配置中修改包名 / 跳转链接。`
-      : `请先在下方设置「${label}」的应用包名或跳转链接。`,
+      ? `未能直接拉起 ${label}（包名：${packageName}）。请确认手机已安装该应用，或在「启动配置」中核对包名 / 跳转链接。`
+      : `请先在「启动配置」中设置「${label}」的应用包名或跳转链接。`,
   )
 }
 
@@ -124,8 +131,13 @@ export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {})
       if (!active || !raw) return
       try {
         const parsed = JSON.parse(raw) as Partial<HotWaterConfig>
+        const savedPkg = parsed.yixiaoyuanPackage?.trim()
+        const migratedPkg =
+          !savedPkg || savedPkg === 'com.newcapec.mobile.ncp'
+            ? DEFAULT_CONFIG.yixiaoyuanPackage
+            : savedPkg
         const next: HotWaterConfig = {
-          yixiaoyuanPackage: parsed.yixiaoyuanPackage?.trim() || DEFAULT_CONFIG.yixiaoyuanPackage,
+          yixiaoyuanPackage: migratedPkg,
           yixiaoyuanScheme: parsed.yixiaoyuanScheme?.trim() || '',
           laundryLabel:
             parsed.laundryLabel?.trim() && parsed.laundryLabel.trim() !== '宿舍洗衣'
@@ -323,7 +335,7 @@ export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {})
           <TextInput
             value={draft.yixiaoyuanPackage}
             onChangeText={(text) => setDraft((prev) => ({ ...prev, yixiaoyuanPackage: text }))}
-            placeholder="com.newcapec.mobile.ncp"
+            placeholder="cn.com.yunma.school.app"
             placeholderTextColor={colors.subtle}
             autoCapitalize="none"
             autoCorrect={false}
