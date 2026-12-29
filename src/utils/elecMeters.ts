@@ -5,6 +5,10 @@ export interface ElecRoom {
   loudongName: string
   room: string
   roomName: string
+  feeItemId?: string
+  feeItemName?: string
+  queryParams?: Record<string, string>
+  queryLevel?: number
 }
 
 export interface ElecData {
@@ -12,6 +16,9 @@ export interface ElecData {
   totalAmp: number
   usedAmp: number
   updatedAt: number
+  unit?: string
+  showData?: Record<string, string>
+  tipInfo?: string
 }
 
 export type ElecMeterKind = 'ac' | 'light' | 'general'
@@ -49,12 +56,31 @@ export function defaultElecRoom(): ElecRoom {
   }
 }
 
+function cleanQueryParams(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const ck = cleanStr(k, 48)
+    const cv = typeof v === 'number' ? String(v) : cleanStr(v, 96)
+    if (ck && cv) out[ck] = cv
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 export function isValidElecRoom(room: Partial<ElecRoom> | null | undefined): room is ElecRoom {
   if (!room || typeof room !== 'object') return false
+  if (cleanQueryParams(room.queryParams)) return true
   return Boolean(cleanStr(room.xiaoqu) && cleanStr(room.loudong) && cleanStr(room.room))
 }
 
 export function normalizeElecRoom(room: Partial<ElecRoom>): ElecRoom {
+  const queryParams = cleanQueryParams(room.queryParams)
+  const feeItemId = cleanStr(room.feeItemId, 32)
+  const feeItemName = cleanStr(room.feeItemName, 48)
+  const queryLevel =
+    typeof room.queryLevel === 'number' && Number.isFinite(room.queryLevel) && room.queryLevel > 0
+      ? Math.floor(room.queryLevel)
+      : undefined
   return {
     xiaoqu: cleanStr(room.xiaoqu, 64),
     xiaoquName: cleanStr(room.xiaoquName, 64),
@@ -62,15 +88,30 @@ export function normalizeElecRoom(room: Partial<ElecRoom>): ElecRoom {
     loudongName: cleanStr(room.loudongName, 64),
     room: cleanStr(room.room, 64),
     roomName: cleanStr(room.roomName, 64),
+    ...(feeItemId ? { feeItemId } : null),
+    ...(feeItemName ? { feeItemName } : null),
+    ...(queryParams ? { queryParams } : null),
+    ...(queryLevel ? { queryLevel } : null),
   }
 }
 
-export function meterIdForRoom(room: Pick<ElecRoom, 'xiaoqu' | 'loudong' | 'room'>): string {
+export function meterIdForRoom(
+  room: Pick<ElecRoom, 'xiaoqu' | 'loudong' | 'room' | 'feeItemId' | 'queryParams'>,
+): string {
+  const fee = cleanStr(room.feeItemId, 32)
+  const params = cleanQueryParams(room.queryParams)
+  if (params) {
+    const serialized = Object.keys(params)
+      .sort()
+      .map((k) => `${k}=${params[k]}`)
+      .join('&')
+    return fee ? `${fee}:${serialized}` : serialized
+  }
   const x = cleanStr(room.xiaoqu, 64)
   const l = cleanStr(room.loudong, 64)
   const r = cleanStr(room.room, 64)
   if (!x || !l || !r) return ''
-  return `${x}|${l}|${r}`
+  return fee ? `${fee}:${x}|${l}|${r}` : `${x}|${l}|${r}`
 }
 
 export function inferElecMeterKind(
@@ -199,6 +240,10 @@ export function elecRoomFromMeter(meter: ElecMeter | null | undefined): ElecRoom
     loudongName: meter.loudongName,
     room: meter.room,
     roomName: meter.roomName,
+    ...(meter.feeItemId ? { feeItemId: meter.feeItemId } : null),
+    ...(meter.feeItemName ? { feeItemName: meter.feeItemName } : null),
+    ...(meter.queryParams ? { queryParams: meter.queryParams } : null),
+    ...(meter.queryLevel ? { queryLevel: meter.queryLevel } : null),
   }
 }
 

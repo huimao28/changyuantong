@@ -156,7 +156,7 @@ export function AccessControlPanel() {
   }, [config.wechatShortLink])
 
   const openGudongDirect = useCallback(async () => {
-    // 1. 若用户额外配置了自定义直达链接，优先使用
+    // 1. 若用户额外配置了自定义直达链接（如支付宝版或独立 App Scheme），优先使用
     const custom = config.customUrl.trim()
     if (custom) {
       try {
@@ -167,25 +167,23 @@ export function AccessControlPanel() {
         await Linking.openURL(custom)
         return
       } catch {
-        /* 回退到其他方式 */
+        /* 回退到微信短链方式 */
       }
     }
 
-    // 2. 静默复制短链做兜底，然后优先尝试微信明文 URL Scheme 直达小程序
+    // 2. 咕咚智能未在微信后台开放免 SDK 明文 URL Scheme 白名单，直接复制短链并拉起微信最稳定
+    await openViaWeChatShortLink()
+  }, [config.customUrl, openViaWeChatShortLink])
+
+  const tryWechatPlainScheme = useCallback(async () => {
     const shortLink = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
     await Clipboard.setStringAsync(shortLink).catch(() => undefined)
-
-    const scheme = buildGudongWechatScheme(config.wechatPath)
     try {
-      await Linking.openURL(scheme)
-      return
+      await Linking.openURL(buildGudongWechatScheme(config.wechatPath))
     } catch {
-      /* 微信未安装或明文 Scheme 不可用，自动回退 */
+      await openViaWeChatShortLink()
     }
-
-    // 3. 回退到打开微信
-    await openViaWeChatShortLink()
-  }, [config, openViaWeChatShortLink])
+  }, [config.wechatPath, config.wechatShortLink, openViaWeChatShortLink])
 
   const shortLink = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
 
@@ -229,21 +227,21 @@ export function AccessControlPanel() {
         </View>
 
         <Text style={styles.cardDesc}>
-          点击主按钮将优先通过微信明文 URL Scheme（AppID {GUDONG_WECHAT_APP_ID}）直接拉起「咕咚智能」并同步复制短链备用；若官方后台未开启明文直跳，可点下方“复制短链并打开微信”进入。
+          点击下方主按钮会自动复制咕咚智能小程序短链并拉起微信（在任意聊天/文件传输助手粘贴即可进入）；日常也可在小程序右上角「··· → 添加到桌面」一键开锁。
         </Text>
 
         <PressableScale onPress={() => void openGudongDirect()} style={styles.primaryBtn}>
-          <KeyRound size={16} color={colors.onAccent} />
-          <Text style={styles.primaryBtnText}>一键直达咕咚智能小程序</Text>
+          <MessageCircle size={16} color={colors.onAccent} />
+          <Text style={styles.primaryBtnText}>复制短链并打开微信</Text>
         </PressableScale>
 
         <View style={styles.btnRow}>
           <PressableScale
-            onPress={() => void openViaWeChatShortLink()}
+            onPress={() => void tryWechatPlainScheme()}
             style={[styles.outlineBtn, { flex: 1 }]}
           >
-            <MessageCircle size={15} color={colors.indigo} />
-            <Text style={styles.outlineBtnText}>复制短链并打开微信</Text>
+            <KeyRound size={15} color={colors.indigo} />
+            <Text style={styles.outlineBtnText}>尝试 Scheme 直跳</Text>
           </PressableScale>
           <PressableScale onPress={() => void copyShortLinkOnly()} style={styles.secondaryBtn}>
             <Copy size={16} color={colors.indigo} />

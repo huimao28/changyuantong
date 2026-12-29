@@ -228,6 +228,10 @@ async function hbeuRaw(
     Referer: `${HBEU_BASE}/plat/`,
     'User-Agent': UA,
   }
+  if (path.startsWith('/charge/')) {
+    headers.Authorization = 'Basic Y2hhcmdlOmNoYXJnZV9zZWNyZXQ='
+    headers.Referer = `${HBEU_BASE}/charge-app/`
+  }
   let body: string | undefined
   if (options.form) {
     headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=UTF-8'
@@ -345,6 +349,25 @@ export interface ChargeOption {
   value: string
 }
 
+export interface ChargeLevelMeta {
+  level: number
+  code: string
+  name: string
+}
+
+export interface ChargeFeeItem {
+  feeitemid: string
+  name: string
+}
+
+export interface ChargeSelectResult {
+  feeitemid: string
+  levels: ChargeLevelMeta[]
+  options: ChargeOption[]
+  isLast: boolean
+  nextLevel: number
+}
+
 export interface ChargeArea {
   xiaoqu: ChargeOption
   loudong: ChargeOption
@@ -352,6 +375,7 @@ export interface ChargeArea {
 }
 
 let cachedChargeFeeItemId = ''
+let cachedChargeFeeItems: ChargeFeeItem[] = []
 let cachedChargePageUrl = ''
 
 export function getCachedChargePageUrl(token?: string | null): string {
@@ -363,54 +387,167 @@ export function getCachedChargePageUrl(token?: string | null): string {
     return cachedChargePageUrl
   }
   if (token) {
-    return `${HBEU_BASE}/plat/?name=loginTransit&synjones-auth=${encodeURIComponent(token)}`
+    return `${HBEU_BASE}/charge-app/?synjones-auth=${encodeURIComponent(token)}`
   }
-  return `${HBEU_BASE}/plat/`
+  return `${HBEU_BASE}/charge-app/`
 }
 
-/** 自动从一卡通应用列表中发现「电费冷水」对应的 feeitemid，避免写死其他学校的项目编号。 */
-export async function resolveChargeFeeItemId(session: HbeuSession): Promise<string> {
-  if (cachedChargeFeeItemId) return cachedChargeFeeItemId
+/** 从 /charge/feeitem/showFeeitem 与一卡通应用列表动态发现电费/冷水缴费项目 */
+export async function fetchChargeFeeItems(session: HbeuSession): Promise<ChargeFeeItem[]> {
+  if (cachedChargeFeeItems.length > 0) return cachedChargeFeeItems
+  const found: ChargeFeeItem[] = []
+  const seen = new Set<string>()
+  const push = (id: string, name: string) => {
+    const cleanId = id.trim()
+    if (!cleanId || seen.has(cleanId)) return
+    seen.add(cleanId)
+    found.push({ feeitemid: cleanId, name: name.trim() || `项目 ${cleanId}` })
+  }
+
   try {
-    const apps = await fetchHbeuApps(session)
-    const target = apps.find(
-      (item) =>
-        /电费|冷水|水电/i.test(item.appName || '') ||
-        /electricity|water|feeitemid/i.test(`${item.appCode ?? ''} ${item.website ?? ''}`),
-    )
-    const raw = (target?.website || '').trim()
-    if (raw) {
-      const m = /(?:feeitemid|id)=(\d+)/i.exec(raw)
-      if (m?.[1]) cachedChargeFeeItemId = m[1]
-      cachedChargePageUrl = raw.startsWith('http')
-        ? raw
-        : `${HBEU_BASE}${raw.startsWith('/') ? '' : '/'}${raw}`
+    const json = (await hbeuRaw(session, '/charge/feeitem/showFeeitem')) as {
+      list?: { feeitemid?: number | string; id?: number | string; name?: string }[]
+      data?: { feeitemid?: number | string; id?: number | string; name?: string }[]
+    }
+    const items = Array.isArray(json.list)
+      ? json.list
+      : Array.isArray(json.data)
+        ? json.data
+        : []
+    for (const item of items) {
+      const id = asText(item.feeitemid ?? item.id)
+      const name = asText(item.name)
+      if (id && /电|水|宿舍|房间|空调|照明/i.test(name)) {
+        push(id, name)
+      }
+    }
+    // 若名称不含关键字，仍保留全部项目供用户选择
+    if (found.length === 0) {
+      for (const item of items) {
+        const id = asText(item.feeitemid ?? item.id)
+        const name = asText(item.name)
+        if (id) push(id, name)
+      }
     }
   } catch {
-    /* 忽略自动发现异常 */
+    /* 继续尝试从应用列表发现 */
   }
-  if (!cachedChargeFeeItemId) {
-    throw new HbeuError(
-      '未能自动识别常德学院「电费冷水」项目编号，请直接点击“打开一卡通电费冷水页”在官方页面查看。',
-      0,
-    )
+
+  try {
+    const apps = await fetchHbeuApps(session)
+    for (const item of apps) {
+      const name = (item.appName || '').trim()
+      const raw = (item.website || '').trim()
+      if (
+        /电费|冷水|水电/i.test(name) ||
+        /electricity|water|feeitemid|charge-app/i.test(`${item.appCode ?? ''} ${raw}`)
+      ) {
+        const m = /(?:feeitemid|id)=(\d+)/i.exec(raw)
+        if (m?.[1]) push(m[1], name || '电费冷水')
+        if (raw && !cachedChargePageUrl) {
+          cachedChargePageUrl = raw.startsWith('http')
+            ? raw
+            : `${HBEU_BASE}${raw.startsWith('/') ? '' : '/'}${raw}`
+        }
+      }
+    }
+  } catch {
+    /* 忽略应用列表探测异常 */
   }
-  return cachedChargeFeeItemId
+
+  if (found.length > 0) {
+    cachedChargeFeeItems = found
+    if (!cachedChargeFeeItemId) cachedChargeFeeItemId = found[0].feeitemid
+  }
+  return found
+}
+
+/** 自动发现常德学院「电费冷水」对应的默认 feeitemid */
+export async function resolveChargeFeeItemId(session: HbeuSession): Promise<string> {
+  if (cachedChargeFeeItemId) return cachedChargeFeeItemId
+  const items = await fetchChargeFeeItems(session)
+  if (items.length > 0) {
+    cachedChargeFeeItemId = items[0].feeitemid
+    return cachedChargeFeeItemId
+  }
+  throw new HbeuError(
+    '未能自动识别常德学院「电费冷水」项目编号，请先确认已登录一卡通，或点击“打开电费冷水网页”查看。',
+    0,
+  )
+}
+
+function normalizeThirdOptions(raw: unknown): ChargeOption[] {
+  if (!Array.isArray(raw)) return []
+  const out: ChargeOption[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const value = asText(rec.value ?? rec.id ?? rec.code ?? rec.room_id ?? rec.key)
+    const label = asText(rec.name ?? rec.label ?? rec.title ?? rec.text ?? value)
+    if (value) out.push({ label: label || value, value })
+  }
+  return out
+}
+
+function normalizeThirdLevels(raw: unknown): ChargeLevelMeta[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => ({
+      level: Number(item.level ?? idx + 1) || idx + 1,
+      code: asText(item.code ?? item.key) || `level_${idx + 1}`,
+      name: asText(item.name ?? item.label) || `第 ${idx + 1} 级`,
+    }))
+    .sort((a, b) => a.level - b.level)
+}
+
+/**
+ * 通用多级选房接口（兼容常德学院 /charge-app/ 动态层级：校区/楼栋/楼层/房间等）
+ */
+export async function fetchChargeSelectLevel(
+  session: HbeuSession,
+  options: {
+    feeItemId?: string
+    level: number
+    params?: Record<string, string>
+  },
+): Promise<ChargeSelectResult> {
+  const feeitemid = options.feeItemId || (await resolveChargeFeeItemId(session))
+  const form: Record<string, string> = {
+    feeitemid,
+    type: 'select',
+    level: String(options.level),
+    ...(options.params ?? {}),
+  }
+  const json = (await hbeuRaw(session, '/charge/feeitem/getThirdData', {
+    method: 'POST',
+    form,
+  })) as {
+    map?: {
+      total?: unknown
+      data?: unknown
+    }
+  }
+  const map = json.map ?? {}
+  const levels = normalizeThirdLevels(map.total)
+  const opts = normalizeThirdOptions(map.data)
+  const maxLevel = levels.length > 0 ? levels[levels.length - 1].level : 3
+  const nextLevel = options.level + 1
+  return {
+    feeitemid,
+    levels,
+    options: opts,
+    isLast: nextLevel >= maxLevel,
+    nextLevel,
+  }
 }
 
 export async function fetchChargeAreas(
   session: HbeuSession,
   feeItemId?: string,
 ): Promise<ChargeOption[]> {
-  const feeitemid = feeItemId || (await resolveChargeFeeItemId(session))
-  const json = (await hbeuRaw(session, '/charge/feeitem/getThirdData', {
-    method: 'POST',
-    form: { feeitemid, type: 'select', level: '0' },
-  })) as { map?: { data?: { name: string; value: string }[] } }
-  return (json.map?.data ?? []).map((item) => ({
-    label: item.name,
-    value: item.value,
-  }))
+  const res = await fetchChargeSelectLevel(session, { feeItemId, level: 0 })
+  return res.options
 }
 
 export async function fetchChargeBuildings(
@@ -418,15 +555,12 @@ export async function fetchChargeBuildings(
   xiaoqu: string,
   feeItemId?: string,
 ): Promise<ChargeOption[]> {
-  const feeitemid = feeItemId || (await resolveChargeFeeItemId(session))
-  const json = (await hbeuRaw(session, '/charge/feeitem/getThirdData', {
-    method: 'POST',
-    form: { feeitemid, type: 'select', level: '1', xiaoqu_id: xiaoqu },
-  })) as { map?: { data?: { name: string; value: string }[] } }
-  return (json.map?.data ?? []).map((item) => ({
-    label: item.name,
-    value: item.value,
-  }))
+  const res = await fetchChargeSelectLevel(session, {
+    feeItemId,
+    level: 1,
+    params: { xiaoqu_id: xiaoqu },
+  })
+  return res.options
 }
 
 export async function fetchChargeRooms(
@@ -435,21 +569,12 @@ export async function fetchChargeRooms(
   loudong: string,
   feeItemId?: string,
 ): Promise<ChargeOption[]> {
-  const feeitemid = feeItemId || (await resolveChargeFeeItemId(session))
-  const json = (await hbeuRaw(session, '/charge/feeitem/getThirdData', {
-    method: 'POST',
-    form: {
-      feeitemid,
-      type: 'select',
-      level: '2',
-      xiaoqu_id: xiaoqu,
-      loudong_id: loudong,
-    },
-  })) as { map?: { data?: { name: string; value: string }[] } }
-  return (json.map?.data ?? []).map((item) => ({
-    label: item.name,
-    value: item.value,
-  }))
+  const res = await fetchChargeSelectLevel(session, {
+    feeItemId,
+    level: 2,
+    params: { xiaoqu_id: xiaoqu, loudong_id: loudong },
+  })
+  return res.options
 }
 
 export interface ElectricityInfo {
@@ -457,38 +582,130 @@ export interface ElectricityInfo {
   totalAmp: number
   usedAmp: number
   roomId?: string
+  unit?: string
+  showData?: Record<string, string>
+  tipInfo?: string
+}
+
+function stripHtmlTags(text: string): string {
+  return text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim()
+}
+
+function flattenShowData(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = stripHtmlTags(String(k)).replace(/[:：]\s*$/, '')
+    if (!key) continue
+    if (typeof v === 'string' || typeof v === 'number') {
+      const val = stripHtmlTags(String(v))
+      if (val) out[key] = val
+    } else if (Array.isArray(v)) {
+      const joined = v.map((item) => stripHtmlTags(String(item ?? ''))).filter(Boolean).join(' / ')
+      if (joined) out[key] = joined
+    }
+  }
+  return out
+}
+
+function extractNumberAndUnit(text: string): { value: number; unit: string } | null {
+  const m = /(-?\d+(?:\.\d+)?)\s*(元|度|kWh|吨|m³|方)?/i.exec(text)
+  if (!m) return null
+  const value = Number.parseFloat(m[1])
+  if (!Number.isFinite(value)) return null
+  return { value, unit: m[2] || '' }
 }
 
 export async function queryElectricity(
   session: HbeuSession,
-  area: { xiaoqu: string; loudong: string; room: string },
+  area: {
+    xiaoqu: string
+    loudong: string
+    room: string
+    feeItemId?: string
+    queryParams?: Record<string, string>
+    queryLevel?: number
+  },
   feeItemId?: string,
 ): Promise<ElectricityInfo> {
-  const feeitemid = feeItemId || (await resolveChargeFeeItemId(session))
+  const resolvedFeeItemId = area.feeItemId || feeItemId || (await resolveChargeFeeItemId(session))
+  const hasCustomParams = area.queryParams && Object.keys(area.queryParams).length > 0
+  const form: Record<string, string> = hasCustomParams
+    ? {
+        feeitemid: resolvedFeeItemId,
+        type: 'IEC',
+        level: String(area.queryLevel ?? Object.keys(area.queryParams!).length),
+        ...area.queryParams!,
+      }
+    : {
+        feeitemid: resolvedFeeItemId,
+        type: 'IEC',
+        level: '3',
+        xiaoqu_id: area.xiaoqu,
+        loudong_id: area.loudong,
+        room_id: area.room,
+      }
+
   const json = (await hbeuRaw(session, '/charge/feeitem/getThirdData', {
     method: 'POST',
-    form: {
-      feeitemid,
-      type: 'IEC',
-      level: '3',
-      xiaoqu_id: area.xiaoqu,
-      loudong_id: area.loudong,
-      room_id: area.room,
-    },
+    form,
   })) as {
     map?: {
       surplusCharge?: string | number
-      data?: { allAmp?: string; usedAmp?: string; room_id?: string }
+      showData?: unknown
+      data?: {
+        allAmp?: string | number
+        usedAmp?: string | number
+        room_id?: string
+        surplus?: string | number
+        balance?: string | number
+      }
       tipinfo?: string
     }
   }
   const map = json.map ?? {}
-  const rawSurplus = map.surplusCharge
+  const showData = flattenShowData(map.showData)
+  const tipInfo = map.tipinfo ? stripHtmlTags(String(map.tipinfo)) : undefined
+
+  let surplus = Number.parseFloat(String(map.surplusCharge ?? map.data?.surplus ?? map.data?.balance ?? ''))
+  let unit = ''
+  let totalAmp = Number.parseFloat(String(map.data?.allAmp ?? 0)) || 0
+  let usedAmp = Number.parseFloat(String(map.data?.usedAmp ?? 0)) || 0
+
+  // 从 Synjones v4 的 map.showData 提取余额、已用、累计（兼容“剩余金额/电费余额/冷水余额/剩余电量”等字段）
+  for (const [k, v] of Object.entries(showData)) {
+    const parsed = extractNumberAndUnit(v)
+    if (!parsed) continue
+    if (!Number.isFinite(surplus) && /剩余|余额|可用|余量/i.test(k)) {
+      surplus = parsed.value
+      unit = parsed.unit || (/元|费|金/.test(k) ? '元' : /度|电/.test(k) ? '度' : /水|吨/.test(k) ? '吨' : '')
+    } else if (usedAmp === 0 && /已用|累计用电|本月/i.test(k)) {
+      usedAmp = parsed.value
+    } else if (totalAmp === 0 && /总购|累计购|总电/i.test(k)) {
+      totalAmp = parsed.value
+    }
+  }
+
+  // 若 showData 中未命中关键字，尝试取第一条带数字的条目
+  if (!Number.isFinite(surplus)) {
+    for (const [, v] of Object.entries(showData)) {
+      const parsed = extractNumberAndUnit(v)
+      if (parsed) {
+        surplus = parsed.value
+        unit = parsed.unit
+        break
+      }
+    }
+  }
+
   return {
-    surplus: Number.parseFloat(String(rawSurplus ?? 0)) || 0,
-    totalAmp: Number.parseFloat(String(map.data?.allAmp ?? 0)) || 0,
-    usedAmp: Number.parseFloat(String(map.data?.usedAmp ?? 0)) || 0,
+    surplus: Number.isFinite(surplus) ? surplus : 0,
+    totalAmp,
+    usedAmp,
     roomId: map.data?.room_id,
+    unit: unit || undefined,
+    showData: Object.keys(showData).length > 0 ? showData : undefined,
+    tipInfo,
   }
 }
 

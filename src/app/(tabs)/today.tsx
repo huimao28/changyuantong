@@ -118,8 +118,14 @@ function TodayScreenBody() {
 
   const cardValue = card ? `¥${card.balance.toFixed(2)}` : hbeu ? '刷新查看' : '未登录'
   const cardSub = hbeu ? '常德学院一卡通' : '登录后查余额账单'
-  const elecValue = elec ? `${elec.surplus.toFixed(1)}` : '去查看'
-  const elecSub = elec ? `已用 ${elec.usedAmp.toFixed(1)}` : '电费冷水余量'
+  const elecValue = elec
+    ? `${elec.surplus.toFixed(elec.unit === '元' ? 2 : 1)}${elec.unit ? ` ${elec.unit}` : ''}`
+    : '去查看'
+  const elecSub = elec
+    ? elec.usedAmp > 0
+      ? `已用 ${elec.usedAmp.toFixed(1)}`
+      : elec.tipInfo || '点击查看水电详情'
+    : '电费冷水余量'
 
   const goLife = (segment: 'water' | 'hotwater' | 'access') => {
     router.push({ pathname: '/(tabs)/life', params: { segment } })

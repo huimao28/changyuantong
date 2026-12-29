@@ -82,14 +82,15 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
   const [turnoverError, setTurnoverError] = useState<string | null>(null)
 
   const [roomSheetOpen, setRoomSheetOpen] = useState(false)
-  const [roomStep, setRoomStep] = useState<'area' | 'building' | 'room'>('area')
   const [roomLoading, setRoomLoading] = useState(false)
   const [roomError, setRoomError] = useState<string | null>(null)
-  const [areas, setAreas] = useState<H.ChargeOption[]>([])
-  const [buildings, setBuildings] = useState<H.ChargeOption[]>([])
-  const [rooms, setRooms] = useState<H.ChargeOption[]>([])
-  const [pickedArea, setPickedArea] = useState<H.ChargeOption | null>(null)
-  const [pickedBuilding, setPickedBuilding] = useState<H.ChargeOption | null>(null)
+  const [feeItems, setFeeItems] = useState<H.ChargeFeeItem[]>([])
+  const [pickedFeeItem, setPickedFeeItem] = useState<H.ChargeFeeItem | null>(null)
+  const [levelMetas, setLevelMetas] = useState<H.ChargeLevelMeta[]>([])
+  const [currentLevel, setCurrentLevel] = useState(0)
+  const [levelOptions, setLevelOptions] = useState<H.ChargeOption[]>([])
+  const [pickedParams, setPickedParams] = useState<Record<string, string>>({})
+  const [pickedTrail, setPickedTrail] = useState<{ code: string; label: string; value: string }[]>([])
 
   const refreshAll = useCallback(async () => {
     if (!hbeu || refreshing) return
@@ -148,87 +149,141 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
     }
   }
 
+  const loadSelectLevel = async (
+    feeItem: H.ChargeFeeItem,
+    level: number,
+    params: Record<string, string>,
+    trail: { code: string; label: string; value: string }[],
+  ) => {
+    if (!hbeu) return
+    setRoomLoading(true)
+    setRoomError(null)
+    try {
+      const res = await H.fetchChargeSelectLevel(hbeu, {
+        feeItemId: feeItem.feeitemid,
+        level,
+        params,
+      })
+      if (res.levels.length > 0) setLevelMetas(res.levels)
+      if (!res.options.length) {
+        if (trail.length > 0) {
+          await finalizePickedRoom(feeItem, params, trail, level)
+          return
+        }
+        setRoomError('暂未拉取到宿舍列表，请点击下方“打开电费冷水网页”直接查询。')
+        setLevelOptions([])
+        return
+      }
+      setCurrentLevel(level)
+      setLevelOptions(res.options)
+    } catch (err) {
+      setRoomError(friendlyError(err, '无法加载宿舍列表，请改用官方电费冷水网页查询。'))
+    } finally {
+      setRoomLoading(false)
+    }
+  }
+
+  const finalizePickedRoom = async (
+    feeItem: H.ChargeFeeItem,
+    params: Record<string, string>,
+    trail: { code: string; label: string; value: string }[],
+    queryLevel: number,
+  ) => {
+    const first = trail[0]
+    const last = trail[trail.length - 1]
+    const middle = trail.length >= 3 ? trail.slice(1, -1) : trail.length === 2 ? [trail[0]] : []
+    const loudongLabel = middle.map((t) => t.label).join(' ') || first?.label || ''
+    const loudongVal = middle[middle.length - 1]?.value || first?.value || '0'
+    const nextRoom: ElecRoom = {
+      xiaoqu: first?.value || '0',
+      xiaoquName: first?.label || feeItem.name,
+      loudong: loudongVal,
+      loudongName: loudongLabel,
+      room: last?.value || '0',
+      roomName: last?.label || '',
+      feeItemId: feeItem.feeitemid,
+      feeItemName: feeItem.name,
+      queryParams: params,
+      queryLevel,
+    }
+    const shortLabel = `${feeItem.name.length <= 4 ? `${feeItem.name}·` : ''}${last?.label || loudongLabel || '宿舍'}`
+    await addElecMeter(nextRoom, shortLabel)
+    await setRoom(nextRoom)
+    setRoomSheetOpen(false)
+    void refreshElec()
+  }
+
   const startPickRoom = async () => {
     if (!hbeu) {
       openOneCardLogin()
       return
     }
     setRoomSheetOpen(true)
-    setRoomStep('area')
     setRoomError(null)
     setRoomLoading(true)
-    setPickedArea(null)
-    setPickedBuilding(null)
-    setBuildings([])
-    setRooms([])
+    setFeeItems([])
+    setPickedFeeItem(null)
+    setLevelMetas([])
+    setCurrentLevel(0)
+    setLevelOptions([])
+    setPickedParams({})
+    setPickedTrail([])
     try {
-      const list = await H.fetchChargeAreas(hbeu)
-      setAreas(list)
-      if (!list.length) {
-        setRoomError('暂未拉取到校区列表，请点击下方“打开一卡通电费冷水页”直接查询。')
+      const items = await H.fetchChargeFeeItems(hbeu)
+      if (!items.length) {
+        setRoomError('未能自动识别常德学院「电费冷水」项目，请点击下方“打开电费冷水网页”直接查询。')
+        return
+      }
+      setFeeItems(items)
+      if (items.length === 1) {
+        setPickedFeeItem(items[0])
+        await loadSelectLevel(items[0], 0, {}, [])
       }
     } catch (err) {
-      setRoomError(friendlyError(err, '无法加载宿舍区列表，请改用官方一卡通电费冷水页查询。'))
+      setRoomError(friendlyError(err, '无法加载缴费项目，请改用官方一卡通电费冷水页查询。'))
     } finally {
       setRoomLoading(false)
     }
   }
 
-  const pickArea = async (item: H.ChargeOption) => {
-    if (!hbeu) return
-    setPickedArea(item)
-    setRoomStep('building')
-    setRoomLoading(true)
-    setRoomError(null)
-    try {
-      const list = await H.fetchChargeBuildings(hbeu, item.value)
-      setBuildings(list)
-    } catch (err) {
-      setRoomError(friendlyError(err, '无法加载楼栋列表。'))
-    } finally {
-      setRoomLoading(false)
-    }
+  const pickFeeItem = async (item: H.ChargeFeeItem) => {
+    setPickedFeeItem(item)
+    setPickedParams({})
+    setPickedTrail([])
+    await loadSelectLevel(item, 0, {}, [])
   }
 
-  const pickBuilding = async (item: H.ChargeOption) => {
-    if (!hbeu || !pickedArea) return
-    setPickedBuilding(item)
-    setRoomStep('room')
-    setRoomLoading(true)
-    setRoomError(null)
-    try {
-      const list = await H.fetchChargeRooms(hbeu, pickedArea.value, item.value)
-      setRooms(list)
-    } catch (err) {
-      setRoomError(friendlyError(err, '无法加载房间列表。'))
-    } finally {
-      setRoomLoading(false)
-    }
-  }
+  const pickLevelOption = async (opt: H.ChargeOption) => {
+    if (!pickedFeeItem) return
+    const meta =
+      levelMetas.find((m) => m.level === currentLevel + 1) ??
+      levelMetas[currentLevel] ?? {
+        level: currentLevel + 1,
+        code: currentLevel === 0 ? 'xiaoqu_id' : currentLevel === 1 ? 'loudong_id' : 'room_id',
+        name: '房间',
+      }
+    const nextParams = { ...pickedParams, [meta.code]: opt.value }
+    const nextTrail = [...pickedTrail, { code: meta.code, label: opt.label, value: opt.value }]
+    setPickedParams(nextParams)
+    setPickedTrail(nextTrail)
 
-  const pickRoom = async (item: H.ChargeOption) => {
-    if (!pickedArea || !pickedBuilding) return
-    const nextRoom: ElecRoom = {
-      xiaoqu: pickedArea.value,
-      xiaoquName: pickedArea.label,
-      loudong: pickedBuilding.value,
-      loudongName: pickedBuilding.label,
-      room: item.value,
-      roomName: item.label,
+    const maxLevel = levelMetas.length > 0 ? levelMetas[levelMetas.length - 1].level : 3
+    if (meta.level >= maxLevel) {
+      await finalizePickedRoom(pickedFeeItem, nextParams, nextTrail, meta.level)
+    } else {
+      await loadSelectLevel(pickedFeeItem, meta.level, nextParams, nextTrail)
     }
-    await addElecMeter(nextRoom, `${pickedBuilding.label} ${item.label}`)
-    await setRoom(nextRoom)
-    setRoomSheetOpen(false)
-    void refreshElec()
   }
 
   const activeMeter = elecMeters.find((m) => m.id === activeElecId) ?? elecMeters[0] ?? null
   const activeElec = (activeMeter && elecDataById[activeMeter.id]) || elec
   const roomText = activeMeter
-    ? [activeMeter.xiaoquName, activeMeter.loudongName, activeMeter.roomName]
-        .filter(Boolean)
+    ? [activeMeter.feeItemName, activeMeter.xiaoquName, activeMeter.loudongName, activeMeter.roomName]
+        .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
         .join(' · ')
-    : [room.xiaoquName, room.loudongName, room.roomName].filter(Boolean).join(' · ')
+    : [room.feeItemName, room.xiaoquName, room.loudongName, room.roomName]
+        .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+        .join(' · ')
 
   return (
     <View style={[styles.root, !embedded && { paddingTop: insets.top + 8 }]}>
@@ -366,27 +421,68 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
               </Text>
               <Text style={styles.cardSub}>
                 {activeElec
-                  ? `已用 ${activeElec.usedAmp.toFixed(1)} · 累计 ${activeElec.totalAmp.toFixed(1)}`
+                  ? activeElec.usedAmp > 0 || activeElec.totalAmp > 0
+                    ? `已用 ${activeElec.usedAmp.toFixed(1)} · 累计 ${activeElec.totalAmp.toFixed(1)}`
+                    : activeElec.tipInfo || '已同步最新水电表余额'
                   : hbeu
-                    ? '绑定房间即可同屏查看余量，或直接打开官方页'
+                    ? '绑定宿舍房间后可在此直接刷新余额'
                     : '登录一卡通后可查询电费与冷水'}
               </Text>
             </View>
             {activeElec ? (
-              <Text style={styles.elecValue}>{activeElec.surplus.toFixed(2)}</Text>
+              <Text style={styles.elecValue}>
+                {activeElec.surplus.toFixed(2)}
+                {activeElec.unit ? ` ${activeElec.unit}` : ''}
+              </Text>
             ) : null}
           </View>
+
+          {activeElec?.showData && Object.keys(activeElec.showData).length > 0 ? (
+            <View style={styles.showDataBox}>
+              {Object.entries(activeElec.showData).map(([k, v], idx, arr) => (
+                <View
+                  key={k}
+                  style={[
+                    styles.showDataRow,
+                    idx === arr.length - 1 && { borderBottomWidth: 0 },
+                  ]}
+                >
+                  <Text style={styles.showDataKey}>{k}</Text>
+                  <Text style={styles.showDataVal}>{v}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           {elecError ? (
             <Text style={styles.inlineError}>{elecError}</Text>
           ) : null}
 
           <View style={styles.btnRow}>
-            <PressableScale onPress={openElecWeb} style={[styles.primaryBtn, { flex: 1 }]}>
-              <Droplets size={15} color={colors.onAccent} />
-              <Text style={styles.primaryBtnText}>打开电费冷水网页</Text>
-              <ExternalLink size={13} color={colors.onAccent} />
-            </PressableScale>
+            {hbeu && !activeMeter ? (
+              <PressableScale
+                onPress={() => void startPickRoom()}
+                style={[styles.primaryBtn, { flex: 1 }]}
+              >
+                <Building2 size={15} color={colors.onAccent} />
+                <Text style={styles.primaryBtnText}>绑定宿舍查余额</Text>
+              </PressableScale>
+            ) : (
+              <PressableScale onPress={openElecWeb} style={[styles.primaryBtn, { flex: 1 }]}>
+                <Droplets size={15} color={colors.onAccent} />
+                <Text style={styles.primaryBtnText}>打开电费冷水网页</Text>
+                <ExternalLink size={13} color={colors.onAccent} />
+              </PressableScale>
+            )}
+            {hbeu && !activeMeter ? (
+              <PressableScale
+                onPress={openElecWeb}
+                style={styles.iconSquareBtn}
+                accessibilityLabel="打开电费冷水网页"
+              >
+                <ExternalLink size={16} color={colors.indigo} />
+              </PressableScale>
+            ) : null}
             {hbeu && (activeMeter || room.room) ? (
               <PressableScale
                 onPress={() => void refreshElec()}
@@ -482,11 +578,9 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
         visible={roomSheetOpen}
         onClose={() => setRoomSheetOpen(false)}
         title={
-          roomStep === 'area'
-            ? '选择校区 / 区域'
-            : roomStep === 'building'
-              ? `选择楼栋（${pickedArea?.label ?? ''}）`
-              : `选择宿舍（${pickedBuilding?.label ?? ''}）`
+          !pickedFeeItem
+            ? '选择缴费项目'
+            : `选择${levelMetas.find((m) => m.level === currentLevel + 1)?.name ?? levelMetas[currentLevel]?.name ?? '宿舍'}${pickedTrail.length ? `（${pickedTrail[pickedTrail.length - 1].label}）` : ''}`
         }
       >
         {roomLoading ? (
@@ -507,25 +601,33 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
               <Text style={styles.primaryBtnText}>直接打开电费冷水网页</Text>
             </PressableScale>
           </View>
+        ) : !pickedFeeItem ? (
+          <ScrollView style={{ maxHeight: 360 }}>
+            {feeItems.map((item) => (
+              <PressableScale
+                key={item.feeitemid}
+                onPress={() => void pickFeeItem(item)}
+                style={styles.optionRow}
+              >
+                <Zap size={15} color={colors.indigo} />
+                <Text style={styles.optionText}>{item.name}</Text>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+            ))}
+          </ScrollView>
         ) : (
           <ScrollView style={{ maxHeight: 360 }}>
-            {(roomStep === 'area' ? areas : roomStep === 'building' ? buildings : rooms).map(
-              (item) => (
-                <PressableScale
-                  key={item.value}
-                  onPress={() => {
-                    if (roomStep === 'area') void pickArea(item)
-                    else if (roomStep === 'building') void pickBuilding(item)
-                    else void pickRoom(item)
-                  }}
-                  style={styles.optionRow}
-                >
-                  <Building2 size={15} color={colors.indigo} />
-                  <Text style={styles.optionText}>{item.label}</Text>
-                  <ChevronRight size={15} color={colors.subtle} />
-                </PressableScale>
-              ),
-            )}
+            {levelOptions.map((item) => (
+              <PressableScale
+                key={item.value}
+                onPress={() => void pickLevelOption(item)}
+                style={styles.optionRow}
+              >
+                <Building2 size={15} color={colors.indigo} />
+                <Text style={styles.optionText}>{item.label}</Text>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+            ))}
           </ScrollView>
         )}
       </Sheet>
@@ -733,6 +835,33 @@ function createStyles(colors: ThemeColors) {
       color: colors.red,
       fontSize: 11.5,
       lineHeight: 17,
+    },
+    showDataBox: {
+      marginTop: 12,
+      paddingHorizontal: 13,
+      paddingVertical: 4,
+      borderRadius: 16,
+      backgroundColor: colors.surfaceAlt,
+    },
+    showDataRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingVertical: 8,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.line,
+    },
+    showDataKey: {
+      color: colors.muted,
+      fontSize: 12,
+    },
+    showDataVal: {
+      color: colors.text,
+      fontSize: 12.5,
+      fontWeight: '700',
+      flexShrink: 1,
+      textAlign: 'right',
     },
     btnRow: {
       marginTop: 14,

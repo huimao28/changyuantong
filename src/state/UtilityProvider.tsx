@@ -71,21 +71,8 @@ export interface WaterResult {
   at: number
 }
 
-export interface ElecRoom {
-  xiaoqu: string
-  xiaoquName: string
-  loudong: string
-  loudongName: string
-  room: string
-  roomName: string
-}
-
-export interface ElecData {
-  surplus: number
-  totalAmp: number
-  usedAmp: number
-  updatedAt: number
-}
+export type ElecRoom = EM.ElecRoom
+export type ElecData = EM.ElecData
 
 export interface CardInfo {
   balance: number
@@ -477,6 +464,9 @@ export function UtilityProvider({ children }: { children: ReactNode }) {
                   xiaoqu: meter.xiaoqu,
                   loudong: meter.loudong,
                   room: meter.room,
+                  feeItemId: meter.feeItemId,
+                  queryParams: meter.queryParams,
+                  queryLevel: meter.queryLevel,
                 }),
               )),
               updatedAt: Date.now(),
