@@ -11,9 +11,9 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AccessControlPanel } from '../../components/AccessControlPanel'
-import { HotWaterPanel } from '../../components/HotWaterPanel'
 import { GlassSegmented, GlassSurface, PaperPageHeader } from '../../components/PaperUI'
 import { TabBlurTarget } from '../../components/TabBlurTarget'
+import { WaterDispenserPanel } from '../../components/WaterDispenserPanel'
 import { useApp } from '../../state/AppProvider'
 import { useTheme } from '../../state/ThemeProvider'
 import { weekNumberFor } from '../../utils/date'
@@ -23,25 +23,30 @@ export type LifeSegment = 'water' | 'hotwater' | 'access'
 
 const VALID_SEGMENTS: LifeSegment[] = ['water', 'hotwater', 'access']
 
+function normalizeSegment(raw?: string): LifeSegment | null {
+  if (!raw) return null
+  if (raw === 'dispenser') return 'hotwater'
+  return VALID_SEGMENTS.includes(raw as LifeSegment) ? (raw as LifeSegment) : null
+}
+
 function LifeScreenBody() {
   const { colors, mode, motion } = useTheme()
   const nav = useRouter()
   const insets = useSafeAreaInsets()
   const { schedule, semesterStart } = useApp()
   const params = useLocalSearchParams<{ segment?: string }>()
-  const initial: LifeSegment = VALID_SEGMENTS.includes(params.segment as LifeSegment)
-    ? (params.segment as LifeSegment)
-    : 'water'
+  const initial: LifeSegment = normalizeSegment(params.segment) ?? 'water'
   const [segment, setSegment] = useState<LifeSegment>(initial)
   const contentOpacity = useSharedValue(1)
   const contentY = useSharedValue(0)
 
   useFocusEffect(
     useCallback(() => {
-      if (!params.segment || !VALID_SEGMENTS.includes(params.segment as LifeSegment)) {
+      const next = normalizeSegment(params.segment)
+      if (!next) {
         return undefined
       }
-      const timer = setTimeout(() => setSegment(params.segment as LifeSegment), 0)
+      const timer = setTimeout(() => setSegment(next), 0)
       return () => clearTimeout(timer)
     }, [params.segment]),
   )
@@ -67,7 +72,7 @@ function LifeScreenBody() {
         <PaperPageHeader
           micro={`第 ${week} 周 · 常院生活`}
           title="生活"
-          subtitle="一卡通水电、易校园热水、咕咚门禁"
+          subtitle="校园卡水电与热水、饮水机、咕咚门禁"
           right={
             <GlassSurface
               blur={false}
@@ -80,8 +85,8 @@ function LifeScreenBody() {
         />
         <GlassSegmented
           options={[
-            { value: 'water', label: '水电' },
-            { value: 'hotwater', label: '热水' },
+            { value: 'water', label: '校园卡与水电' },
+            { value: 'hotwater', label: '饮水机' },
             { value: 'access', label: '门禁' },
           ]}
           value={segment}
@@ -97,7 +102,7 @@ function LifeScreenBody() {
         {segment === 'water' ? (
           <UtilityScreen embedded />
         ) : segment === 'hotwater' ? (
-          <HotWaterPanel />
+          <WaterDispenserPanel />
         ) : (
           <AccessControlPanel />
         )}

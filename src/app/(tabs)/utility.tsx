@@ -38,6 +38,7 @@ import {
   ChargeOrdersSheet,
   PayCodeSheet,
 } from '../../components/CardNativeSheets'
+import { HotWaterPanel } from '../../components/HotWaterPanel'
 import { GlassSurface, PaperSectionHeader } from '../../components/PaperUI'
 import { PressableScale } from '../../components/PressableScale'
 import { showToast } from '../../components/Toast'
@@ -815,6 +816,8 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
             ) : null}
           </View>
         </GlassSurface>
+
+        <HotWaterPanel embedded />
 
         {hbeu ? (
           <PressableScale

@@ -110,7 +110,7 @@ async function launchExternalApp(options: {
   )
 }
 
-export function HotWaterPanel() {
+export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {}) {
   const { colors } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -215,16 +215,11 @@ export function HotWaterPanel() {
     }
   }
 
-  return (
-    <ScrollView
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={[
-        styles.content,
-        { paddingBottom: Math.max(insets.bottom, 12) + 104 },
-      ]}
-    >
+  const body = (
+    <>
       <PaperSectionHeader
         title="宿舍热水"
+        style={embedded ? { marginTop: 14 } : undefined}
         note="启动配置"
         onPress={() => {
           setDraft(config)
@@ -251,39 +246,41 @@ export function HotWaterPanel() {
         </PressableScale>
       </GlassSurface>
 
-      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-        <View style={styles.cardHeader}>
-          <View style={[styles.iconBox, { backgroundColor: colors.amber + '22' }]}>
-            <Droplets size={22} color={colors.amber} />
+      {!embedded ? (
+        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
+          <View style={styles.cardHeader}>
+            <View style={[styles.iconBox, { backgroundColor: colors.amber + '22' }]}>
+              <Droplets size={22} color={colors.amber} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>青柠生活 · 支付宝小程序</Text>
+              <Text style={styles.cardSub}>AppID {QINGNING_ALIPAY_APP_ID} · 支付宝直达</Text>
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>青柠生活 · 支付宝小程序</Text>
-            <Text style={styles.cardSub}>AppID {QINGNING_ALIPAY_APP_ID} · 支付宝直达</Text>
+          <Text style={styles.cardDesc}>
+            一键唤起支付宝直达「青柠生活」校园生活小程序，未安装支付宝时自动在浏览器打开兜底链接。
+          </Text>
+          <View style={styles.btnRow}>
+            <PressableScale onPress={openQingningAlipay} style={[styles.primaryBtn, { flex: 1 }]}>
+              <Sparkles size={15} color={colors.onAccent} />
+              <Text style={styles.primaryBtnText}>支付宝打开青柠生活</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() =>
+                router.push({
+                  pathname: '/webview',
+                  params: { url: QINGNING_FALLBACK_URL, title: '青柠生活' },
+                })
+              }
+              style={styles.secondaryBtn}
+            >
+              <ExternalLink size={15} color={colors.indigo} />
+            </PressableScale>
           </View>
-        </View>
-        <Text style={styles.cardDesc}>
-          一键唤起支付宝直达「青柠生活」校园生活小程序，未安装支付宝时自动在浏览器打开兜底链接。
-        </Text>
-        <View style={styles.btnRow}>
-          <PressableScale onPress={openQingningAlipay} style={[styles.primaryBtn, { flex: 1 }]}>
-            <Sparkles size={15} color={colors.onAccent} />
-            <Text style={styles.primaryBtnText}>支付宝打开青柠生活</Text>
-          </PressableScale>
-          <PressableScale
-            onPress={() =>
-              router.push({
-                pathname: '/webview',
-                params: { url: QINGNING_FALLBACK_URL, title: '青柠生活' },
-              })
-            }
-            style={styles.secondaryBtn}
-          >
-            <ExternalLink size={15} color={colors.indigo} />
-          </PressableScale>
-        </View>
-      </GlassSurface>
+        </GlassSurface>
+      ) : null}
 
-      <PaperSectionHeader title="宿舍洗衣" style={{ marginTop: 18 }} />
+      <PaperSectionHeader title="宿舍洗衣" style={{ marginTop: 14 }} />
 
       <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
         <View style={styles.cardHeader}>
@@ -367,6 +364,22 @@ export function HotWaterPanel() {
           </PressableScale>
         </View>
       </Sheet>
+    </>
+  )
+
+  if (embedded) {
+    return <View>{body}</View>
+  }
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: Math.max(insets.bottom, 12) + 104 },
+      ]}
+    >
+      {body}
     </ScrollView>
   )
 }
