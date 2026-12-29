@@ -1138,14 +1138,19 @@ export async function fetchSecurityKeyboard(
     msg?: string
     data?: {
       uuid?: string
-      numberKeyboard?: string[]
+      numberKeyboard?: string | string[]
       numberKeyboardImage?: string[]
     }
   }
   const uuid = json.data?.uuid
-  const keys = json.data?.numberKeyboard
+  const rawKeys = json.data?.numberKeyboard
+  const keys = Array.isArray(rawKeys)
+    ? rawKeys
+    : typeof rawKeys === 'string'
+      ? Array.from(rawKeys)
+      : []
   const imgs = json.data?.numberKeyboardImage
-  if (!uuid || !Array.isArray(keys) || !Array.isArray(imgs) || keys.length < 10) {
+  if (!uuid || keys.length < 10 || !Array.isArray(imgs) || imgs.length < 10) {
     throw new Error(json.msg || '加载安全密码键盘失败')
   }
   return {
