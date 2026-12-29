@@ -140,6 +140,16 @@ jobs:
             TAG_NAME="v${VERSION_NAME}"
           fi
           echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
+          IS_PRERELEASE="false"
+          MANIFEST_CHANNEL="official"
+          PRERELEASE_FLAG=()
+          if [[ "${TAG_NAME}" =~ -(alpha|beta|rc) ]]; then
+            IS_PRERELEASE="true"
+            MANIFEST_CHANNEL="beta"
+            PRERELEASE_FLAG=(--prerelease)
+          fi
+          echo "IS_PRERELEASE=${IS_PRERELEASE}" >> "$GITHUB_ENV"
+          echo "MANIFEST_CHANNEL=${MANIFEST_CHANNEL}" >> "$GITHUB_ENV"
           NOTES_FILE="docs/releases/${TAG_NAME}.md"
           TAG_BODY="$(git tag -l --format='%(contents)' "${TAG_NAME}" 2>/dev/null || true)"
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
@@ -150,15 +160,18 @@ jobs:
           elif [ -f "${NOTES_FILE}" ]; then
             gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
               --title "常院通 ${TAG_NAME}" \
+              "${PRERELEASE_FLAG[@]}" \
               --notes-file "${NOTES_FILE}"
           elif [ -n "${TAG_BODY}" ]; then
             gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
               --title "常院通 ${TAG_NAME}" \
+              "${PRERELEASE_FLAG[@]}" \
               --notes "${TAG_BODY}"
           else
             gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
               --title "常院通 ${TAG_NAME}" \
-              --notes "常院通（常德学院）Android 正式版签名安装包（versionName: ${VERSION_NAME}, versionCode: ${VERSION_CODE}）。"
+              "${PRERELEASE_FLAG[@]}" \
+              --notes "常院通（常德学院）Android 签名安装包（versionName: ${VERSION_NAME}, versionCode: ${VERSION_CODE}）。"
           fi
 
       - name: Publish Update Manifest
@@ -168,4 +181,4 @@ jobs:
           QUARK_UPDATE_URL: ${{ vars.QUARK_UPDATE_URL }}
         run: |
           chmod +x .github/scripts/publish-update-manifest.sh
-          .github/scripts/publish-update-manifest.sh "${RELEASE_TAG}" official
+          .github/scripts/publish-update-manifest.sh "${RELEASE_TAG}" "${MANIFEST_CHANNEL:-official}"
