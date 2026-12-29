@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.2.0-beta.2",
-  "name": "常院通 v1.2.0-beta.2",
-  "body": "### 更新内容\n- **关于页补全 Sponsor 支持入口**：在「我的 → 关于常院通」页新增灰猫系列同款暖橙色 **Sponsor** 高亮卡片，点击直达 `huimaotech.com/sponsor/` 支持持续开发。\n- **咕咚智能与净享洗衣抓包引导全面升级（零基础可用）**：\n  - 顶部新增 3 项前置准备清单，明确提示需先在 Windows / macOS 电脑上打开并登录 **「电脑版微信」**（手机无需配置代理）；\n  - 重写一键复制的 **傻瓜式 AI 抓包提示词**，要求 AI 用大白话一步步带操作、每次只做一件事，自动指导安装 Reqable 与信任根证书、严格仅过滤目标域名、提取纯字符串、强制提醒关闭代理避免断网，并指引通过微信「文件传输助手」发回手机粘贴；\n  - 同步优化手动保姆级 5 步教程。\n- **包含 `v1.2.0-beta.1` 全部变更**：净享智能洗衣原生直连、灰猫系列 Material 3 Expressive 关于页、三大声明在线同步原生渲染、修复首次启动同意声明后跳课表退不出来的 Bug。\n\n### 技术细节\n- **关于页 Sponsor 卡片**：在 `src/config.ts` 新增 `SPONSOR_URL = 'https://huimaotech.com/sponsor/'`，于 `src/app/about.tsx` 复用灰猫系列浅/深色配色（`#FFE0C2 / #9A4E00` 与 `#593315 / #FFC48A`）渲染高亮外链卡片。\n- **抓包引导页重构**：更新 `src/app/gudong-openid-guide.tsx` 与 `src/app/jingxiang-guide.tsx`，将域名白名单约束（`wxhttps.cootoo.com` / `server.ricemiso.com`）、PC 微信前置条件、Reqable 证书安装与结束关闭代理检查统一固化到 6 步交互式 Prompt 与手动步骤中。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 13`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.0` 不变。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.2.0-beta.2",
-  "published_at": "2026-12-29T19:22:52Z",
+  "tag_name": "v1.1.2-beta",
+  "name": "常院通 v1.1.2-beta",
+  "body": "### 更新内容\n- **净享智能洗衣原生直连回归（Beta 实测）**：\n  - 修复此前填入 `code` 仍提示失效的问题，支持直接粘贴 7 天有效的净享 `code` 登录并加密存于本机 `SecureStore`；过期时自动清理登录态并提示重新抓取；\n  - 完整支持用户信息与余额展示、按楼栋与洗衣房查看洗衣机空闲/运行状态、单机在线核验、扫码机身二维码（自动提取 `washer_no`）或手动输机号、洗涤模式与价格选择、**净享余额 / 校园卡刷卡** 启动洗衣及近期洗衣订单查询；\n  - 蓝牙机（`blecode` 有值）明确标注 **「蓝牙机 · 暂不支持」** 并禁用启动；微信充值提示回微信小程序完成（卡片右侧保留一键打开微信快捷入口）；\n  - 内置与咕咚同款结构的 **净享 `code` 小白教程**（支持本地工作模式 AI 一键 `Python + mitmproxy` 自动抓包与恢复代理）。\n- **修复「打开易校园 App」误弹系统应用选择器**：点击「打开易校园 App」现可直接拉起手机上的易校园（`cn.com.yunma.school.app`），不再弹出全部应用列表。\n\n### 技术细节\n- **净享请求封装修复（`src/services/jingxiang.ts`）**：\n  - 在 `fetch()` 中显式传入 `credentials: 'omit'`，解决 React Native Android 底层 OkHttp `CookieJar` 覆盖或干扰手动 `Cookie` 请求头的问题；\n  - 统一 `POST https://server.ricemiso.com/index.php/small_program/...`，对输入的 `code` 做自动清洗（去除引号、`PHPSESSID=` 前缀与空白符），确保 JSON 请求体 `{\"code\": code}` 与请求头 `Cookie: PHPSESSID=<code>` 严格使用同一份 `code` 值；收到 `401` 自动清除 `SecureStore` 会话并提示重新抓取。\n- **易校园拉起修复（`src/components/HotWaterPanel.tsx`）**：将原先不带 `className` 的 `IntentLauncher.startActivityAsync('android.intent.action.MAIN', ...)` 替换为 `IntentLauncher.openApplication(packageName)`（底层调用 `PackageManager.getLaunchIntentForPackage`），彻底消除系统应用选择器弹窗。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 16`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.1` 不变。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.2-beta",
+  "published_at": "2026-12-29T21:23:54Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.2.0-beta.2.apk",
-      "size": 72996736,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.2.0-beta.2/changyuantong-1.2.0-beta.2.apk",
-      "digest": "sha256:f94c9339ef2b1daa933c391af73543a26ebf3218916e6a3bebe6a59b0b5fbabc"
+      "name": "changyuantong-1.1.2-beta.apk",
+      "size": 73004928,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.2-beta/changyuantong-1.1.2-beta.apk",
+      "digest": "sha256:e52ba5d26057ce7a1759e1521e377950031e95a86667eee7028bfdb4e4c0419a"
     }
   ]
 }
