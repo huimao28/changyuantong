@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Heart,
   HeartHandshake,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   OFFICIAL_WEBSITE_URL,
   PROJECT_URL,
   SCHOOL_NAME,
+  SPONSOR_URL,
   UPSTREAM_HUGONGTONG_URL,
 } from '../config'
 import { currentAppVersion, IS_TEST_BUILD } from '../services/update'
@@ -206,6 +208,41 @@ export default function AboutScreen() {
             )
           })}
         </View>
+
+        {/* Sponsor 高亮卡片（同款灰猫系列样式） */}
+        <PressableScale
+          onPress={() => openExternalUrl(SPONSOR_URL)}
+          style={[
+            styles.sponsorCard,
+            { backgroundColor: mode === 'dark' ? '#593315' : '#FFE0C2' },
+          ]}
+        >
+          <Heart
+            size={26}
+            color={mode === 'dark' ? '#FFC48A' : '#9A4E00'}
+            fill={mode === 'dark' ? '#FFC48A' : '#9A4E00'}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[
+                styles.sponsorTitle,
+                { color: mode === 'dark' ? '#FFC48A' : '#9A4E00' },
+              ]}
+            >
+              Sponsor
+            </Text>
+            <Text
+              style={[
+                styles.sponsorSummary,
+                { color: mode === 'dark' ? 'rgba(255,196,138,0.86)' : 'rgba(154,78,0,0.85)' },
+              ]}
+              numberOfLines={1}
+            >
+              支持持续开发 · huimaotech.com
+            </Text>
+          </View>
+          <ExternalLink size={18} color={mode === 'dark' ? '#FFC48A' : '#9A4E00'} />
+        </PressableScale>
 
         {/* 协议与隐私 */}
         <Text style={styles.groupTitle}>协议与隐私</Text>
@@ -410,6 +447,25 @@ function createStyles(colors: ThemeColors) {
       marginTop: 2,
       color: colors.muted,
       fontSize: 11.5,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    sponsorCard: {
+      marginTop: 12,
+      minHeight: 72,
+      borderRadius: 24,
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    sponsorTitle: {
+      fontSize: 15.5,
+      fontWeight: '700',
+    },
+    sponsorSummary: {
+      marginTop: 2,
+      fontSize: 12,
       fontFamily: PAPER_BODY_FONT,
     },
     ackCard: {

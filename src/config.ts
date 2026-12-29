@@ -25,6 +25,9 @@ export const PROJECT_URL = GITHUB_REPO
 /** 灰猫应用官方网站 */
 export const OFFICIAL_WEBSITE_URL = 'https://huimaotech.com'
 
+/** 灰猫系列 Sponsor 支持页面 */
+export const SPONSOR_URL = 'https://huimaotech.com/sponsor/'
+
 /** 上游开源致谢项目（湖工通 MIT） */
 export const UPSTREAM_HUGONGTONG_URL = 'https://github.com/Hiroshi2233/hugongtong'
 
