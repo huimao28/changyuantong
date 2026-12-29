@@ -1,10 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Clipboard from 'expo-clipboard'
 import * as IntentLauncher from 'expo-intent-launcher'
 import { router } from 'expo-router'
 import {
   Droplets,
   ExternalLink,
   Flame,
+  KeyRound,
+  MessageCircle,
   Smartphone,
   Sparkles,
   WashingMachine,
@@ -23,8 +26,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from './AppDialog'
 import { GlassSurface, PaperSectionHeader } from './PaperUI'
 import { PressableScale } from './PressableScale'
+import { showToast } from './Toast'
 import { Sheet } from './ui'
 import {
+  buildLaundryWechatScheme,
+  LAUNDRY_WECHAT_APP_ID,
+  LAUNDRY_WECHAT_NAME,
+  LAUNDRY_WECHAT_ORIGINAL_ID,
   QINGNING_ALIPAY_APP_ID,
   QINGNING_ALIPAY_SCHEME,
   QINGNING_FALLBACK_URL,
@@ -40,13 +48,15 @@ interface HotWaterConfig {
   yixiaoyuanScheme: string
   laundryLabel: string
   laundryTarget: string
+  laundryShortLink: string
 }
 
 const DEFAULT_CONFIG: HotWaterConfig = {
   yixiaoyuanPackage: 'com.newcapec.mobile.ncp',
   yixiaoyuanScheme: '',
-  laundryLabel: '宿舍洗衣',
+  laundryLabel: LAUNDRY_WECHAT_NAME,
   laundryTarget: '',
+  laundryShortLink: '',
 }
 
 async function launchExternalApp(options: {
@@ -117,8 +127,12 @@ export function HotWaterPanel() {
         const next: HotWaterConfig = {
           yixiaoyuanPackage: parsed.yixiaoyuanPackage?.trim() || DEFAULT_CONFIG.yixiaoyuanPackage,
           yixiaoyuanScheme: parsed.yixiaoyuanScheme?.trim() || '',
-          laundryLabel: parsed.laundryLabel?.trim() || DEFAULT_CONFIG.laundryLabel,
+          laundryLabel:
+            parsed.laundryLabel?.trim() && parsed.laundryLabel.trim() !== '宿舍洗衣'
+              ? parsed.laundryLabel.trim()
+              : DEFAULT_CONFIG.laundryLabel,
           laundryTarget: parsed.laundryTarget?.trim() || '',
+          laundryShortLink: parsed.laundryShortLink?.trim() || '',
         }
         setConfig(next)
         setDraft(next)
@@ -137,6 +151,7 @@ export function HotWaterPanel() {
       yixiaoyuanScheme: draft.yixiaoyuanScheme.trim(),
       laundryLabel: draft.laundryLabel.trim() || DEFAULT_CONFIG.laundryLabel,
       laundryTarget: draft.laundryTarget.trim(),
+      laundryShortLink: draft.laundryShortLink.trim(),
     }
     setConfig(next)
     void AsyncStorage.setItem(HOTWATER_CONFIG_KEY, JSON.stringify(next)).catch(() => undefined)
@@ -159,25 +174,45 @@ export function HotWaterPanel() {
     })
   }
 
-  const openLaundryShortcut = () => {
+  const openLaundryWechat = async () => {
     const target = config.laundryTarget.trim()
-    if (!target) {
-      setDraft(config)
-      setEditOpen(true)
-      return
-    }
-    if (/^https?:\/\//i.test(target) || /^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+    if (target) {
+      if (/^https?:\/\//i.test(target) || /^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+        void launchExternalApp({
+          label: config.laundryLabel,
+          scheme: target,
+          fallbackUrl: /^https?:\/\//i.test(target) ? target : undefined,
+        })
+        return
+      }
       void launchExternalApp({
         label: config.laundryLabel,
-        scheme: target,
-        fallbackUrl: /^https?:\/\//i.test(target) ? target : undefined,
+        packageName: target,
       })
       return
     }
-    void launchExternalApp({
-      label: config.laundryLabel,
-      packageName: target,
+    const copyText = config.laundryShortLink.trim() || LAUNDRY_WECHAT_NAME
+    await Clipboard.setStringAsync(copyText).catch(() => undefined)
+    showToast(
+      config.laundryShortLink.trim()
+        ? '已复制净享洗衣小程序短链，正在打开微信…'
+        : '已复制「净享洗衣」，正在打开微信搜索进入…',
+    )
+    await launchExternalApp({
+      label: '微信',
+      scheme: 'weixin://',
+      packageName: 'com.tencent.mm',
     })
+  }
+
+  const tryLaundryScheme = async () => {
+    const copyText = config.laundryShortLink.trim() || LAUNDRY_WECHAT_NAME
+    await Clipboard.setStringAsync(copyText).catch(() => undefined)
+    try {
+      await Linking.openURL(buildLaundryWechatScheme())
+    } catch {
+      await openLaundryWechat()
+    }
   }
 
   return (
@@ -248,7 +283,7 @@ export function HotWaterPanel() {
         </View>
       </GlassSurface>
 
-      <PaperSectionHeader title="宿舍洗衣（独立入口）" style={{ marginTop: 18 }} />
+      <PaperSectionHeader title="宿舍洗衣" style={{ marginTop: 18 }} />
 
       <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
         <View style={styles.cardHeader}>
@@ -256,17 +291,33 @@ export function HotWaterPanel() {
             <WashingMachine size={21} color={colors.sky} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>{config.laundryLabel}</Text>
+            <Text style={styles.cardTitle}>{config.laundryLabel} · 微信小程序</Text>
             <Text style={styles.cardSub}>
-              {config.laundryTarget ? '已配置快捷入口' : '常院洗衣机为独立平台，可自定义快捷直达'}
+              {LAUNDRY_WECHAT_APP_ID} · {LAUNDRY_WECHAT_ORIGINAL_ID}
             </Text>
           </View>
         </View>
-        <PressableScale onPress={openLaundryShortcut} style={styles.outlineBtn}>
-          <Text style={styles.outlineBtnText}>
-            {config.laundryTarget ? `打开${config.laundryLabel}` : '配置洗衣机 App 包名或小程序链接'}
-          </Text>
-        </PressableScale>
+        <Text style={styles.cardDesc}>
+          常德学院宿舍洗衣机使用「净享智能洗衣」微信小程序。点击主按钮复制名称/短链并打开微信，或尝试 Scheme 直跳；也可在小程序右上角「··· → 添加到桌面」快捷使用。
+        </Text>
+        <View style={styles.btnRow}>
+          <PressableScale
+            onPress={() => void openLaundryWechat()}
+            style={[styles.primaryBtn, { flex: 1 }]}
+          >
+            <MessageCircle size={15} color={colors.onAccent} />
+            <Text style={styles.primaryBtnText}>
+              {config.laundryTarget ? `打开${config.laundryLabel}` : '打开微信进入净享洗衣'}
+            </Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() => void tryLaundryScheme()}
+            style={styles.secondaryBtn}
+            accessibilityLabel="尝试 Scheme 直跳净享洗衣"
+          >
+            <KeyRound size={15} color={colors.indigo} />
+          </PressableScale>
+        </View>
       </GlassSurface>
 
       <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title="快捷启动配置">
@@ -291,7 +342,17 @@ export function HotWaterPanel() {
             autoCorrect={false}
             style={styles.input}
           />
-          <Text style={styles.fieldLabel}>洗衣机快捷入口（包名或链接，可选）</Text>
+          <Text style={styles.fieldLabel}>净享洗衣小程序短链（可选）</Text>
+          <TextInput
+            value={draft.laundryShortLink}
+            onChangeText={(text) => setDraft((prev) => ({ ...prev, laundryShortLink: text }))}
+            placeholder="例如 #小程序://净享洗衣/..."
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          <Text style={styles.fieldLabel}>洗衣机自定义直达链接/包名（可选）</Text>
           <TextInput
             value={draft.laundryTarget}
             onChangeText={(text) => setDraft((prev) => ({ ...prev, laundryTarget: text }))}

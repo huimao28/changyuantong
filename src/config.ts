@@ -63,3 +63,13 @@ export function buildGudongWechatScheme(path = GUDONG_WECHAT_DEFAULT_PATH): stri
   const cleanPath = path.trim().replace(/^\/+/, '')
   return `weixin://dl/business/?appid=${GUDONG_WECHAT_APP_ID}&path=${encodeURIComponent(cleanPath)}`
 }
+
+/** 净享洗衣（常德学院宿舍洗衣，杭州唛多网络科技有限公司微信小程序） */
+export const LAUNDRY_WECHAT_NAME = '净享洗衣'
+export const LAUNDRY_WECHAT_APP_ID = 'wxea0615da71c525ee'
+export const LAUNDRY_WECHAT_ORIGINAL_ID = 'gh_be4143b4b24b'
+export const LAUNDRY_WECHAT_DEFAULT_PATH = 'pages/index/index'
+export function buildLaundryWechatScheme(path = LAUNDRY_WECHAT_DEFAULT_PATH): string {
+  const cleanPath = path.trim().replace(/^\/+/, '')
+  return `weixin://dl/business/?appid=${LAUNDRY_WECHAT_APP_ID}&path=${encodeURIComponent(cleanPath)}`
+}
