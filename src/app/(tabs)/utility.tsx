@@ -138,8 +138,11 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
     const token = hbeu?.access_token
     const base = `${H.HBEU_BASE}${path}`
     const sep = base.includes('?') ? '&' : '?'
+    const isPlatRoot = path === '/plat/'
     const target = token
-      ? `${base}${sep}synjones-auth=${encodeURIComponent(token)}&loginFrom=h5&synAccessSource=h5`
+      ? isPlatRoot
+        ? `${base}?name=loginTransit&synjones-auth=${encodeURIComponent(token)}&loginFrom=h5&synAccessSource=h5`
+        : `${base}${sep}synjones-auth=${encodeURIComponent(token)}&loginFrom=h5&synAccessSource=h5`
       : base
     openWeb(target, title)
   }

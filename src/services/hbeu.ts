@@ -382,7 +382,7 @@ export function getChargePayPageUrl(feeItemId?: string | null, token?: string | 
   const id = (feeItemId || cachedChargeFeeItemId || '').trim()
   if (id) {
     const qs = new URLSearchParams({ name: 'pays', id })
-    if (token) qs.set('synjones-auth', token)
+    if (token) qs.set('token', token)
     return `${HBEU_BASE}/charge-app/?${qs.toString()}`
   }
   return getCachedChargePageUrl(token)
@@ -390,14 +390,16 @@ export function getChargePayPageUrl(feeItemId?: string | null, token?: string | 
 
 export function getCachedChargePageUrl(token?: string | null): string {
   if (cachedChargePageUrl) {
+    const isChargeApp = /\/charge-app\b/i.test(cachedChargePageUrl)
+    const paramKey = isChargeApp ? 'token' : 'synjones-auth'
     if (token && !/synjones-auth=|token=/i.test(cachedChargePageUrl)) {
       const sep = cachedChargePageUrl.includes('?') ? '&' : '?'
-      return `${cachedChargePageUrl}${sep}synjones-auth=${encodeURIComponent(token)}`
+      return `${cachedChargePageUrl}${sep}${paramKey}=${encodeURIComponent(token)}`
     }
     return cachedChargePageUrl
   }
   if (token) {
-    return `${HBEU_BASE}/charge-app/?synjones-auth=${encodeURIComponent(token)}`
+    return `${HBEU_BASE}/charge-app/?token=${encodeURIComponent(token)}`
   }
   return `${HBEU_BASE}/charge-app/`
 }
