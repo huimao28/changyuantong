@@ -7,6 +7,13 @@ export const GUDONG_LOGIN_PATH = '/wechat/loginByCode'
 export const GUDONG_CHECK_PATH = '/wxapps/people/getPeopleCheck'
 export const GUDONG_OPEN_LOCK_PATH = '/wxapps/order/openLock'
 export const GUDONG_OPEN_ACCESS_PATH = '/wxapps/accessControl/openAccessControl'
+export const GUDONG_QR_CODE_DATA_PATH = '/people/getQrCodeData'
+export const GUDONG_QR_CODE_LOCK_PATH = '/wxapps/order/qrCodeLock'
+export const GUDONG_BLE_MAC_PATH = '/wxapps/lock/getBluetoothMac'
+export const GUDONG_LOCK_LOG_PATH = '/wxapps/locklog/updateLockLog'
+export const GUDONG_ORDER_HANDLE_PATH = '/wxapps/returnOrder/orderHandle'
+
+export const GUDONG_DEFAULT_SCHOOL_ID = '13039'
 
 const GUDONG_SECRET_KEY = 'cyt.gudong.secrets.v1'
 
@@ -15,6 +22,8 @@ export interface GudongSession {
   peopleName: string
   /** 仅保存于本机 SecureStore，不写入 AsyncStorage 也不输出日志 */
   password: string
+  /** 微信用户在咕咚小程序下的固定 openId，拿到一次仅存本机 SecureStore */
+  openId: string
   schoolId: string
   token: string
   peopleInternalId?: string
@@ -26,6 +35,7 @@ export type GudongUnlockKind = 'lock' | 'access'
 export interface GudongLockItem {
   id: string
   locationID: string
+  lockMacID?: string
   peopleID: string
   name: string
   subtitle?: string
@@ -60,7 +70,11 @@ export async function loadGudongSession(): Promise<GudongSession | null> {
       peopleId: parsed.peopleId,
       peopleName: parsed.peopleName,
       password: parsed.password,
-      schoolId: typeof parsed.schoolId === 'string' ? parsed.schoolId : '',
+      openId: typeof parsed.openId === 'string' ? parsed.openId : '',
+      schoolId:
+        typeof parsed.schoolId === 'string' && parsed.schoolId.trim()
+          ? parsed.schoolId.trim()
+          : GUDONG_DEFAULT_SCHOOL_ID,
       token: parsed.token,
       peopleInternalId:
         typeof parsed.peopleInternalId === 'string' ? parsed.peopleInternalId : undefined,
@@ -131,14 +145,16 @@ export async function loginGudong(params: {
   peopleId: string
   peopleName: string
   password: string
-  schoolId: string
+  openId: string
+  schoolId?: string
 }): Promise<GudongSession> {
   const peopleId = params.peopleId.trim()
   const peopleName = params.peopleName.trim()
-  const schoolId = params.schoolId.trim()
+  const openId = params.openId.trim()
+  const schoolId = (params.schoolId ?? '').trim() || GUDONG_DEFAULT_SCHOOL_ID
   const rawPassword = params.password
-  if (!peopleId || !peopleName || !rawPassword) {
-    throw new Error('请填写学号、姓名与咕咚登录密码')
+  if (!peopleId || !peopleName || !rawPassword || !openId) {
+    throw new Error('请完整填写学号、姓名、密码与 openId')
   }
 
   const passwordMd5 = (
@@ -149,6 +165,7 @@ export async function loginGudong(params: {
     peopleId,
     peopleName,
     password: passwordMd5,
+    openId,
     schoolId,
     userType: 1,
     loginType: 2,
@@ -156,7 +173,7 @@ export async function loginGudong(params: {
 
   const res = await postJson(`${GUDONG_API_BASE}${GUDONG_LOGIN_PATH}`, payload)
   if (res.success === false) {
-    throw new Error(res.msg || res.message || '咕咚登录失败，请核对学号、姓名、密码与学校 ID')
+    throw new Error(res.msg || res.message || '咕咚登录失败，请核对学号、姓名、密码与 openId')
   }
 
   const dataObj =
@@ -180,6 +197,7 @@ export async function loginGudong(params: {
     peopleId,
     peopleName,
     password: rawPassword,
+    openId,
     schoolId,
     token,
     peopleInternalId,
@@ -201,11 +219,18 @@ async function callGateway(
     ...params,
   })
 
-  if (res.success === false && isAuthExpired(res) && allowRetry && session.password) {
+  if (
+    res.success === false &&
+    isAuthExpired(res) &&
+    allowRetry &&
+    session.password &&
+    session.openId
+  ) {
     const refreshed = await loginGudong({
       peopleId: session.peopleId,
       peopleName: session.peopleName,
       password: session.password,
+      openId: session.openId,
       schoolId: session.schoolId,
     })
     return callGateway(refreshed, requestAddress, params, false)
@@ -288,6 +313,17 @@ export async function fetchGudongLocks(
       nextSession.peopleInternalId ||
       nextSession.peopleId
 
+    const lockMacID = pickString(record, [
+      'lockMacID',
+      'lockMacId',
+      'lock_mac_id',
+      'macID',
+      'macId',
+      'lockMac',
+      'lockId',
+      'deviceId',
+    ]) || undefined
+
     const building = pickString(record, [
       'buildingName',
       'buildName',
@@ -317,12 +353,14 @@ export async function fetchGudongLocks(
     const subtitleParts = [
       building && !name.includes(building) ? building : '',
       kind === 'access' ? '公共门禁' : '宿舍门锁',
+      lockMacID ? '支持蓝牙' : '',
       `ID ${locationID}`,
     ].filter(Boolean)
 
     locks.push({
       id: dedupeKey,
       locationID,
+      lockMacID,
       peopleID,
       name,
       subtitle: subtitleParts.join(' · '),
@@ -354,3 +392,173 @@ export async function openGudongDoor(
     session: nextSession,
   }
 }
+
+async function getJson(url: string, timeoutMs = 15000): Promise<GudongApiEnvelope> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    })
+    const text = await res.text()
+    let parsed: GudongApiEnvelope
+    try {
+      parsed = JSON.parse(text) as GudongApiEnvelope
+    } catch {
+      throw new Error(`咕咚服务响应异常（HTTP ${res.status}）`)
+    }
+    if (!res.ok) {
+      throw new Error(parsed.msg || parsed.message || `咕咚请求失败（HTTP ${res.status}）`)
+    }
+    return parsed
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 获取动态门禁二维码（不缓存，每次实时拉取） */
+export async function fetchGudongQrCode(
+  session: GudongSession,
+  allowRetry = true,
+): Promise<{ qrData: string; session: GudongSession }> {
+  const url = `${GUDONG_API_BASE}${GUDONG_QR_CODE_DATA_PATH}?auth_token=${encodeURIComponent(session.token)}`
+  const res = await getJson(url)
+  if (
+    res.success === false &&
+    isAuthExpired(res) &&
+    allowRetry &&
+    session.password &&
+    session.openId
+  ) {
+    const refreshed = await loginGudong({
+      peopleId: session.peopleId,
+      peopleName: session.peopleName,
+      password: session.password,
+      openId: session.openId,
+      schoolId: session.schoolId,
+    })
+    return fetchGudongQrCode(refreshed, false)
+  }
+  if (res.success === false) {
+    throw new Error(res.msg || res.message || '获取动态门禁二维码失败')
+  }
+  const qrData =
+    typeof res.data === 'string'
+      ? res.data.trim()
+      : res.data != null
+        ? JSON.stringify(res.data)
+        : ''
+  if (!qrData) {
+    throw new Error(res.msg || res.message || '未返回门禁二维码内容')
+  }
+  return { qrData, session }
+}
+
+/** 扫码开门：将扫码内容整包转发到 /wxapps/order/qrCodeLock */
+export async function unlockGudongByQrScan(
+  session: GudongSession,
+  rawScanned: string,
+): Promise<{ message: string; session: GudongSession }> {
+  const trimmed = rawScanned.trim()
+  if (!trimmed) throw new Error('未识别到有效的门锁二维码内容')
+  let qrCodeParam: string
+  try {
+    qrCodeParam = JSON.stringify(JSON.parse(trimmed))
+  } catch {
+    qrCodeParam = JSON.stringify(trimmed)
+  }
+  const { res, session: nextSession } = await callGateway(session, GUDONG_QR_CODE_LOCK_PATH, {
+    qrCode: qrCodeParam,
+  })
+  return {
+    message: res.msg || res.message || '扫码开门指令已发送',
+    session: nextSession,
+  }
+}
+
+export interface GudongBleCommand {
+  bluetoothMac: string
+  orderKey: string[]
+}
+
+/** 获取蓝牙门锁广播名与十六进制开锁指令 */
+export async function fetchGudongBleCommand(
+  session: GudongSession,
+  params: { lockMacID: string; locationID: string },
+): Promise<{ command: GudongBleCommand; session: GudongSession }> {
+  const { res, session: nextSession } = await callGateway(session, GUDONG_BLE_MAC_PATH, {
+    lockMacID: params.lockMacID,
+    locationID: params.locationID,
+  })
+  const dataObj =
+    res.data && typeof res.data === 'object' && !Array.isArray(res.data)
+      ? (res.data as Record<string, unknown>)
+      : {}
+  const bluetoothMac = pickString(dataObj, [
+    'bluetoothMac',
+    'bluetoothName',
+    'macName',
+    'bleName',
+    'mac',
+  ])
+  const rawOrder = dataObj.orderKey ?? dataObj.orderKeys ?? dataObj.order
+  const orderKey: string[] = Array.isArray(rawOrder)
+    ? rawOrder.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+    : typeof rawOrder === 'string' && rawOrder.trim().length > 0
+      ? [rawOrder.trim()]
+      : []
+
+  if (!bluetoothMac || orderKey.length === 0) {
+    throw new Error(res.msg || res.message || '未获取到蓝牙门锁广播名或开锁指令')
+  }
+  return {
+    command: { bluetoothMac, orderKey },
+    session: nextSession,
+  }
+}
+
+/** 蓝牙开锁回执上报：updateLockLog（成功 19 / 失败 20）+ orderHandle 回传十六进制回执 */
+export async function reportGudongBleResult(
+  session: GudongSession,
+  params: {
+    locationID: string
+    lockMacID: string
+    peopleID: string
+    success: boolean
+    receiptHex: string
+  },
+): Promise<GudongSession> {
+  let active = session
+  const logCode = params.success ? 19 : 20
+  try {
+    const logRes = await callGateway(active, GUDONG_LOCK_LOG_PATH, {
+      locationID: params.locationID,
+      lockMacID: params.lockMacID,
+      peopleID: params.peopleID || active.peopleInternalId || active.peopleId,
+      openStatus: logCode,
+      status: logCode,
+      state: logCode,
+      logType: logCode,
+    })
+    active = logRes.session
+  } catch {
+    /* 日志上报失败不阻断回执回传 */
+  }
+  if (params.receiptHex) {
+    try {
+      const handleRes = await callGateway(active, GUDONG_ORDER_HANDLE_PATH, {
+        locationID: params.locationID,
+        lockMacID: params.lockMacID,
+        returnOrder: params.receiptHex,
+        order: params.receiptHex,
+      })
+      active = handleRes.session
+    } catch {
+      /* 忽略回执上报网络波动 */
+    }
+  }
+  return active
+}
+

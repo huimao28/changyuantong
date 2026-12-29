@@ -6,12 +6,14 @@ import {
   Bluetooth,
   Copy,
   DoorOpen,
+  HelpCircle,
   KeyRound,
   LockKeyhole,
   LogOut,
   MessageCircle,
   QrCode,
   RefreshCw,
+  ScanLine,
   ShieldCheck,
   Unlock,
 } from 'lucide-react-native'
@@ -28,6 +30,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from './AppDialog'
+import { GudongQrSheet } from './GudongQrSheet'
 import { GlassSurface, PaperSectionHeader } from './PaperUI'
 import { PressableScale } from './PressableScale'
 import { showToast } from './Toast'
@@ -44,18 +47,22 @@ import {
 import {
   clearGudongSession,
   fetchGudongLocks,
+  GUDONG_DEFAULT_SCHOOL_ID,
   loadGudongSession,
   loginGudong,
   openGudongDoor,
+  unlockGudongByQrScan,
   type GudongLockItem,
   type GudongSession,
   type GudongUnlockKind,
 } from '../services/gudong'
+import { unlockGudongByBle } from '../services/gudongBle'
 import { useTheme } from '../state/ThemeProvider'
 import { useUtility } from '../state/UtilityProvider'
 import type { ThemeColors } from '../theme'
 import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 import { friendlyError } from '../utils/errors'
+import { setScanHandler } from '../utils/scanEvents'
 
 const ACCESS_CONFIG_KEY = 'cyt.access.gudong.v1'
 
@@ -119,11 +126,16 @@ export function AccessControlPanel() {
   const [locksLoading, setLocksLoading] = useState(false)
   const [locksError, setLocksError] = useState<string | null>(null)
   const [unlockingId, setUnlockingId] = useState<string | null>(null)
+  const [bleUnlockingId, setBleUnlockingId] = useState<string | null>(null)
+  const [bleStage, setBleStage] = useState<string | null>(null)
+  const [qrSheetOpen, setQrSheetOpen] = useState(false)
+  const [scanUnlocking, setScanUnlocking] = useState(false)
 
   const [loginOpen, setLoginOpen] = useState(false)
   const [peopleId, setPeopleId] = useState('')
   const [peopleName, setPeopleName] = useState('')
-  const [schoolId, setSchoolId] = useState('')
+  const [openId, setOpenId] = useState('')
+  const [schoolId, setSchoolId] = useState(GUDONG_DEFAULT_SCHOOL_ID)
   const [password, setPassword] = useState('')
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
@@ -174,15 +186,16 @@ export function AccessControlPanel() {
   const openLoginSheet = () => {
     setPeopleId((prev) => prev || session?.peopleId || hbeu?.sno || '')
     setPeopleName((prev) => prev || session?.peopleName || hbeu?.name || '')
-    setSchoolId((prev) => prev || session?.schoolId || '')
+    setOpenId((prev) => prev || session?.openId || '')
+    setSchoolId((prev) => prev || session?.schoolId || GUDONG_DEFAULT_SCHOOL_ID)
     setPassword('')
     setLoginError(null)
     setLoginOpen(true)
   }
 
   const handleLogin = async () => {
-    if (!peopleId.trim() || !peopleName.trim() || !password) {
-      setLoginError('请完整填写学号、姓名和咕咚登录密码')
+    if (!peopleId.trim() || !peopleName.trim() || !password || !openId.trim()) {
+      setLoginError('请完整填写学号、姓名、咕咚密码与 openId')
       return
     }
     setLoginLoading(true)
@@ -191,7 +204,8 @@ export function AccessControlPanel() {
       const nextSession = await loginGudong({
         peopleId,
         peopleName,
-        schoolId,
+        openId,
+        schoolId: schoolId.trim() || GUDONG_DEFAULT_SCHOOL_ID,
         password,
       })
       setSession(nextSession)
@@ -200,7 +214,7 @@ export function AccessControlPanel() {
       showToast('咕咚登录成功，正在加载门禁列表…')
       await refreshLocks(nextSession)
     } catch (e) {
-      setLoginError(friendlyError(e, '咕咚登录失败，请核对学号、姓名、密码与学校 ID'))
+      setLoginError(friendlyError(e, '咕咚登录失败，请核对学号、姓名、密码与 openId'))
     } finally {
       setLoginLoading(false)
     }
@@ -224,7 +238,7 @@ export function AccessControlPanel() {
   }
 
   const handleUnlock = async (lock: GudongLockItem, overrideKind?: GudongUnlockKind) => {
-    if (!session || unlockingId) return
+    if (!session || unlockingId || bleUnlockingId) return
     const targetKind = overrideKind ?? lock.kind
     setUnlockingId(lock.id)
     try {
@@ -237,12 +251,62 @@ export function AccessControlPanel() {
       showToast(res.message || '开门指令已发送')
     } catch (e) {
       appAlert(
-        '一键开门失败',
-        `${friendlyError(e, '无法发送开锁指令')}\n\n如设备类型识别有误，可点击右侧「切门禁/门锁」重试，或使用下方微信降级入口。`,
+        '远程开门失败',
+        `${friendlyError(e, '无法发送远程开锁指令')}\n\n可尝试同一行的「蓝牙」开锁、上方「出示动态码 / 扫码开门」，或使用下方微信降级入口。`,
       )
     } finally {
       setUnlockingId(null)
     }
+  }
+
+  const handleBleUnlock = async (lock: GudongLockItem) => {
+    if (!session || unlockingId || bleUnlockingId) return
+    setBleUnlockingId(lock.id)
+    setBleStage('准备蓝牙开锁…')
+    try {
+      const res = await unlockGudongByBle(session, lock, (stage) => {
+        setBleStage(stage)
+      })
+      setSession(res.session)
+      if (res.success) {
+        showToast(res.message || '蓝牙开锁成功')
+      } else {
+        appAlert('蓝牙开锁未成功', res.message || '门锁应答失败，请靠近门锁重试。')
+      }
+    } catch (e) {
+      appAlert(
+        '蓝牙开锁失败',
+        `${friendlyError(e, '无法完成蓝牙开锁')}\n\n请确认已开启手机蓝牙并授予附近设备权限，也可改用远程开门、二维码开门或微信降级入口。`,
+      )
+    } finally {
+      setBleUnlockingId(null)
+      setBleStage(null)
+    }
+  }
+
+  const startQrScanUnlock = () => {
+    if (!session || scanUnlocking) return
+    setScanHandler((raw) => {
+      void (async () => {
+        setScanUnlocking(true)
+        try {
+          const res = await unlockGudongByQrScan(session, raw)
+          setSession(res.session)
+          showToast(res.message || '扫码开门指令已发送')
+        } catch (e) {
+          appAlert('扫码开门失败', friendlyError(e, '未能识别或开锁失败，请核对门锁二维码后重试'))
+        } finally {
+          setScanUnlocking(false)
+        }
+      })()
+    })
+    router.push({
+      pathname: '/scan',
+      params: {
+        title: '咕咚扫码开门',
+        hint: '对准门锁或门禁上的咕咚二维码即可自动开锁',
+      },
+    })
   }
 
   const toggleLockKind = (lockId: string) => {
@@ -380,88 +444,155 @@ export function AccessControlPanel() {
         {!session ? (
           <>
             <Text style={styles.cardDesc}>
-              登录咕咚智能账号后，可直接拉取你名下的宿舍门锁与楼栋门禁，在常院通内一键发送开门指令。账号密码仅保存在本机硬件级加密存储（SecureStore），不会上传到第三方服务器。
+              登录咕咚智能账号后，可在常院通内直接使用远程开门、出示动态门禁二维码、扫码开门及蓝牙近场开锁。账号密码仅保存在本机硬件级加密存储（SecureStore），不会上传到第三方服务器。
             </Text>
             <PressableScale onPress={openLoginSheet} style={styles.primaryBtn}>
               <Unlock size={16} color={colors.onAccent} />
               <Text style={styles.primaryBtnText}>登录咕咚账号并绑定门锁</Text>
             </PressableScale>
           </>
-        ) : locksLoading && locks.length === 0 ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="small" color={colors.indigo} />
-            <Text style={styles.mutedText}>正在拉取名下房间与门禁…</Text>
-          </View>
-        ) : locksError ? (
-          <View style={styles.errorWrap}>
-            <Text style={styles.errorText}>{locksError}</Text>
-            <View style={styles.btnRow}>
+        ) : (
+          <>
+            <View style={styles.qrQuickRow}>
               <PressableScale
-                onPress={() => void refreshLocks(session)}
-                style={[styles.outlineBtn, { flex: 1 }]}
+                onPress={() => setQrSheetOpen(true)}
+                style={[styles.qrQuickBtn, { flex: 1 }]}
               >
-                <RefreshCw size={14} color={colors.indigo} />
-                <Text style={styles.outlineBtnText}>重试拉取</Text>
+                <QrCode size={15} color={colors.indigo} />
+                <Text style={styles.qrQuickBtnText}>出示动态码</Text>
               </PressableScale>
               <PressableScale
-                onPress={openLoginSheet}
-                style={[styles.outlineBtn, { flex: 1 }]}
+                onPress={startQrScanUnlock}
+                disabled={scanUnlocking}
+                style={[styles.qrQuickBtn, { flex: 1 }, scanUnlocking && { opacity: 0.65 }]}
               >
-                <KeyRound size={14} color={colors.indigo} />
-                <Text style={styles.outlineBtnText}>重新登录</Text>
+                {scanUnlocking ? (
+                  <ActivityIndicator size="small" color={colors.indigo} />
+                ) : (
+                  <ScanLine size={15} color={colors.indigo} />
+                )}
+                <Text style={styles.qrQuickBtnText}>
+                  {scanUnlocking ? '开锁中…' : '扫码开门'}
+                </Text>
               </PressableScale>
             </View>
-          </View>
-        ) : locks.length === 0 ? (
-          <View style={styles.centerBox}>
-            <Text style={styles.mutedText}>暂未查询到绑定的宿舍门锁或门禁设备</Text>
-            <PressableScale
-              onPress={() => void refreshLocks(session)}
-              style={[styles.outlineBtn, { paddingHorizontal: 18 }]}
-            >
-              <RefreshCw size={14} color={colors.indigo} />
-              <Text style={styles.outlineBtnText}>重新查询</Text>
-            </PressableScale>
-          </View>
-        ) : (
-          <View style={styles.lockList}>
-            {locks.map((lock) => {
-              const busy = unlockingId === lock.id
-              return (
-                <View key={lock.id} style={styles.lockRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.lockName} numberOfLines={1}>
-                      {lock.name}
-                    </Text>
-                    <Text style={styles.lockMeta} numberOfLines={1}>
-                      {lock.subtitle}
-                    </Text>
-                  </View>
+
+            {bleStage ? (
+              <View style={styles.bleStagePill}>
+                <ActivityIndicator size="small" color={colors.indigo} />
+                <Text style={styles.bleStageText}>{bleStage}</Text>
+              </View>
+            ) : null}
+
+            {locksLoading && locks.length === 0 ? (
+              <View style={styles.centerBox}>
+                <ActivityIndicator size="small" color={colors.indigo} />
+                <Text style={styles.mutedText}>正在拉取名下房间与门禁…</Text>
+              </View>
+            ) : locksError ? (
+              <View style={styles.errorWrap}>
+                <Text style={styles.errorText}>{locksError}</Text>
+                <View style={styles.btnRow}>
                   <PressableScale
-                    onPress={() => toggleLockKind(lock.id)}
-                    style={styles.kindChip}
-                    accessibilityLabel="切换门锁或公共门禁模式"
+                    onPress={() => void refreshLocks(session)}
+                    style={[styles.outlineBtn, { flex: 1 }]}
                   >
-                    <Text style={styles.kindChipText}>
-                      {lock.kind === 'access' ? '切门锁' : '切门禁'}
-                    </Text>
+                    <RefreshCw size={14} color={colors.indigo} />
+                    <Text style={styles.outlineBtnText}>重试拉取</Text>
                   </PressableScale>
                   <PressableScale
-                    onPress={() => void handleUnlock(lock)}
-                    disabled={Boolean(unlockingId)}
-                    style={[styles.unlockBtn, busy && { opacity: 0.7 }]}
+                    onPress={openLoginSheet}
+                    style={[styles.outlineBtn, { flex: 1 }]}
                   >
-                    {busy ? (
-                      <ActivityIndicator size="small" color={colors.onAccent} />
-                    ) : (
-                      <Unlock size={14} color={colors.onAccent} />
-                    )}
-                    <Text style={styles.unlockBtnText}>开门</Text>
+                    <KeyRound size={14} color={colors.indigo} />
+                    <Text style={styles.outlineBtnText}>重新登录</Text>
                   </PressableScale>
                 </View>
-              )
-            })}
-          </View>
+              </View>
+            ) : locks.length === 0 ? (
+              <View style={styles.centerBox}>
+                <Text style={styles.mutedText}>暂未查询到绑定的宿舍门锁或门禁设备</Text>
+                <PressableScale
+                  onPress={() => void refreshLocks(session)}
+                  style={[styles.outlineBtn, { paddingHorizontal: 18 }]}
+                >
+                  <RefreshCw size={14} color={colors.indigo} />
+                  <Text style={styles.outlineBtnText}>重新查询</Text>
+                </PressableScale>
+              </View>
+            ) : (
+              <View style={styles.lockList}>
+                {locks.map((lock) => {
+                  const remoteBusy = unlockingId === lock.id
+                  const bleBusy = bleUnlockingId === lock.id
+                  const anyBusy = Boolean(unlockingId || bleUnlockingId)
+                  return (
+                    <View key={lock.id} style={styles.lockCard}>
+                      <View style={styles.lockTopRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.lockName} numberOfLines={1}>
+                            {lock.name}
+                          </Text>
+                          <Text style={styles.lockMeta} numberOfLines={1}>
+                            {lock.subtitle}
+                          </Text>
+                        </View>
+                        <PressableScale
+                          onPress={() => toggleLockKind(lock.id)}
+                          style={styles.kindChip}
+                          accessibilityLabel="切换门锁或公共门禁模式"
+                        >
+                          <Text style={styles.kindChipText}>
+                            {lock.kind === 'access' ? '切门锁' : '切门禁'}
+                          </Text>
+                        </PressableScale>
+                      </View>
+                      <View style={styles.lockActionRow}>
+                        {lock.lockMacID ? (
+                          <PressableScale
+                            onPress={() => void handleBleUnlock(lock)}
+                            disabled={anyBusy}
+                            style={[
+                              styles.bleBtn,
+                              { flex: 1 },
+                              anyBusy && !bleBusy && { opacity: 0.55 },
+                            ]}
+                          >
+                            {bleBusy ? (
+                              <ActivityIndicator size="small" color={colors.indigo} />
+                            ) : (
+                              <Bluetooth size={14} color={colors.indigo} />
+                            )}
+                            <Text style={styles.bleBtnText}>
+                              {bleBusy ? '蓝牙开锁中…' : '蓝牙开锁'}
+                            </Text>
+                          </PressableScale>
+                        ) : null}
+                        <PressableScale
+                          onPress={() => void handleUnlock(lock)}
+                          disabled={anyBusy}
+                          style={[
+                            styles.unlockBtn,
+                            { flex: 1 },
+                            anyBusy && !remoteBusy && { opacity: 0.55 },
+                          ]}
+                        >
+                          {remoteBusy ? (
+                            <ActivityIndicator size="small" color={colors.onAccent} />
+                          ) : (
+                            <Unlock size={14} color={colors.onAccent} />
+                          )}
+                          <Text style={styles.unlockBtnText}>
+                            {remoteBusy ? '开门中…' : '远程开门'}
+                          </Text>
+                        </PressableScale>
+                      </View>
+                    </View>
+                  )
+                })}
+              </View>
+            )}
+          </>
         )}
       </GlassSurface>
 
@@ -542,75 +673,132 @@ export function AccessControlPanel() {
       </GlassSurface>
 
       <Sheet visible={loginOpen} onClose={() => setLoginOpen(false)} title="登录咕咚智能账号">
-        <View style={styles.sheetBody}>
-          <Text style={styles.fieldLabel}>学号（peopleId）</Text>
-          <TextInput
-            value={peopleId}
-            onChangeText={(t) => {
-              setPeopleId(t)
-              setLoginError(null)
-            }}
-            placeholder="请输入你的学号"
-            placeholderTextColor={colors.subtle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>姓名（peopleName）</Text>
-          <TextInput
-            value={peopleName}
-            onChangeText={(t) => {
-              setPeopleName(t)
-              setLoginError(null)
-            }}
-            placeholder="请输入你的真实姓名"
-            placeholderTextColor={colors.subtle}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>学校 ID（schoolId，如已知请填写）</Text>
-          <TextInput
-            value={schoolId}
-            onChangeText={(t) => {
-              setSchoolId(t)
-              setLoginError(null)
-            }}
-            placeholder="例如常德学院在咕咚对应的 schoolId"
-            placeholderTextColor={colors.subtle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>咕咚登录密码（仅存本机 SecureStore）</Text>
-          <TextInput
-            value={password}
-            onChangeText={(t) => {
-              setPassword(t)
-              setLoginError(null)
-            }}
-            placeholder="请输入咕咚登录密码"
-            placeholderTextColor={colors.subtle}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          {loginError ? <Text style={styles.errorText}>{loginError}</Text> : null}
-          <PressableScale
-            onPress={() => void handleLogin()}
-            disabled={loginLoading}
-            style={[styles.primaryBtn, loginLoading && { opacity: 0.65 }]}
-          >
-            {loginLoading ? (
-              <ActivityIndicator size="small" color={colors.onAccent} />
-            ) : (
-              <Unlock size={15} color={colors.onAccent} />
-            )}
-            <Text style={styles.primaryBtnText}>
-              {loginLoading ? '正在登录…' : '登录并拉取门锁'}
-            </Text>
-          </PressableScale>
-        </View>
+        <ScrollView
+          style={{ maxHeight: 470 }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.sheetBody}>
+            <PressableScale
+              onPress={() => {
+                setLoginOpen(false)
+                router.push('/gudong-openid-guide')
+              }}
+              style={styles.guideLinkBtn}
+            >
+              <HelpCircle size={15} color={colors.indigo} />
+              <Text style={styles.guideLinkText}>
+                如何获取 openId？（含 Reqable 教程与一键复制 AI 抓包指令）
+              </Text>
+            </PressableScale>
+
+            <Text style={styles.fieldLabel}>微信 openId（必填，抓一次永久存本机）</Text>
+            <View style={styles.openIdRow}>
+              <TextInput
+                value={openId}
+                onChangeText={(t) => {
+                  setOpenId(t)
+                  setLoginError(null)
+                }}
+                placeholder="粘贴 getAppletOpenID 返回的 openid"
+                placeholderTextColor={colors.subtle}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              />
+              <PressableScale
+                onPress={async () => {
+                  const text = (await Clipboard.getStringAsync()).trim()
+                  if (!text) {
+                    showToast('剪贴板为空')
+                    return
+                  }
+                  setOpenId(text)
+                  setLoginError(null)
+                  showToast('已粘贴 openId')
+                }}
+                style={styles.pasteChip}
+              >
+                <Text style={styles.pasteChipText}>粘贴</Text>
+              </PressableScale>
+            </View>
+
+            <Text style={styles.fieldLabel}>学号（peopleId）</Text>
+            <TextInput
+              value={peopleId}
+              onChangeText={(t) => {
+                setPeopleId(t)
+                setLoginError(null)
+              }}
+              placeholder="请输入你的学号"
+              placeholderTextColor={colors.subtle}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            <Text style={styles.fieldLabel}>姓名（peopleName）</Text>
+            <TextInput
+              value={peopleName}
+              onChangeText={(t) => {
+                setPeopleName(t)
+                setLoginError(null)
+              }}
+              placeholder="请输入你的真实姓名"
+              placeholderTextColor={colors.subtle}
+              style={styles.input}
+            />
+            <Text style={styles.fieldLabel}>学校 ID（常德学院默认 13039）</Text>
+            <TextInput
+              value={schoolId}
+              onChangeText={(t) => {
+                setSchoolId(t)
+                setLoginError(null)
+              }}
+              placeholder={GUDONG_DEFAULT_SCHOOL_ID}
+              placeholderTextColor={colors.subtle}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            <Text style={styles.fieldLabel}>咕咚登录密码（仅存本机 SecureStore）</Text>
+            <TextInput
+              value={password}
+              onChangeText={(t) => {
+                setPassword(t)
+                setLoginError(null)
+              }}
+              placeholder="请输入咕咚登录密码"
+              placeholderTextColor={colors.subtle}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            {loginError ? <Text style={styles.errorText}>{loginError}</Text> : null}
+            <PressableScale
+              onPress={() => void handleLogin()}
+              disabled={loginLoading}
+              style={[styles.primaryBtn, loginLoading && { opacity: 0.65 }]}
+            >
+              {loginLoading ? (
+                <ActivityIndicator size="small" color={colors.onAccent} />
+              ) : (
+                <Unlock size={15} color={colors.onAccent} />
+              )}
+              <Text style={styles.primaryBtnText}>
+                {loginLoading ? '正在登录…' : '登录并拉取门锁'}
+              </Text>
+            </PressableScale>
+          </View>
+        </ScrollView>
       </Sheet>
+
+      <GudongQrSheet
+        open={qrSheetOpen}
+        onClose={() => setQrSheetOpen(false)}
+        session={session}
+        onSessionUpdate={setSession}
+      />
 
       <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title="配置咕咚智能入口">
         <View style={styles.sheetBody}>
@@ -729,17 +917,60 @@ function createStyles(colors: ThemeColors) {
       fontSize: 12,
       lineHeight: 18,
     },
-    lockList: {
-      marginTop: 14,
-      gap: 8,
+    qrQuickRow: {
+      marginTop: 12,
+      flexDirection: 'row',
+      gap: 10,
     },
-    lockRow: {
+    qrQuickBtn: {
+      height: 42,
+      borderRadius: 14,
+      backgroundColor: colors.indigoSoft,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+    },
+    qrQuickBtnText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.indigo,
+    },
+    bleStagePill: {
+      marginTop: 10,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 12,
+      backgroundColor: colors.indigoSoft,
+    },
+    bleStageText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.indigo,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    lockList: {
+      marginTop: 12,
+      gap: 10,
+    },
+    lockCard: {
       padding: 12,
-      borderRadius: 16,
+      borderRadius: 18,
       backgroundColor: colors.surfaceAlt,
+      gap: 10,
+    },
+    lockTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    lockActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
     },
     lockName: {
       fontSize: 14,
@@ -766,19 +997,71 @@ function createStyles(colors: ThemeColors) {
       fontWeight: '600',
       color: colors.muted,
     },
+    bleBtn: {
+      height: 38,
+      paddingHorizontal: 12,
+      borderRadius: 999,
+      backgroundColor: colors.indigoSoft,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+    },
+    bleBtnText: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: colors.indigo,
+    },
     unlockBtn: {
-      height: 36,
-      paddingHorizontal: 14,
+      height: 38,
+      paddingHorizontal: 12,
       borderRadius: 999,
       backgroundColor: colors.indigo,
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
       gap: 5,
     },
     unlockBtnText: {
       fontSize: 12.5,
       fontWeight: '700',
       color: colors.onAccent,
+    },
+    guideLinkBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      backgroundColor: colors.indigoSoft,
+      marginBottom: 4,
+    },
+    guideLinkText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.indigo,
+      lineHeight: 17,
+    },
+    openIdRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 4,
+    },
+    pasteChip: {
+      height: 42,
+      paddingHorizontal: 14,
+      borderRadius: 11,
+      backgroundColor: colors.indigoSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pasteChipText: {
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: colors.indigo,
     },
     linkBadge: {
       marginTop: 12,

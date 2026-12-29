@@ -3,18 +3,22 @@
     "name": "常院通",
     "slug": "changyuantong",
     "scheme": "changyuantong",
-    "version": "1.0.7-beta.1",
+    "version": "1.0.7-beta.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.huinaotech.Changyuantong",
-      "versionCode": 8,
+      "versionCode": 9,
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "blockedPermissions": [
@@ -55,6 +59,14 @@
         "expo-camera",
         {
           "cameraPermission": "允许常院通使用相机，用于扫码及网页内拍照上传。"
+        }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "modes": ["central"],
+          "bluetoothAlwaysPermission": "允许常院通使用蓝牙连接宿舍门锁完成近场开锁。"
         }
       ],
       "./plugins/with-paper-fonts"

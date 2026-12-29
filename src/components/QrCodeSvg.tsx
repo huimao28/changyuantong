@@ -9,6 +9,7 @@ interface QrCodeSvgProps {
   color?: string
   backgroundColor?: string
   quietZone?: number
+  ecl?: 'L' | 'M' | 'Q' | 'H'
 }
 
 export function QrCodeSvg({
@@ -17,10 +18,11 @@ export function QrCodeSvg({
   color = '#111827',
   backgroundColor = '#FFFFFF',
   quietZone = 2,
+  ecl = 'M',
 }: QrCodeSvgProps) {
   const { path, viewBoxSize } = useMemo(() => {
     if (!value) return { path: '', viewBoxSize: 1 }
-    const qr = QRCode.create(value, { errorCorrectionLevel: 'M' })
+    const qr = QRCode.create(value, { errorCorrectionLevel: ecl })
     const count = qr.modules.size
     const data = qr.modules.data
     const parts: string[] = []
@@ -35,7 +37,7 @@ export function QrCodeSvg({
       path: parts.join(''),
       viewBoxSize: count + quietZone * 2,
     }
-  }, [value, quietZone])
+  }, [value, quietZone, ecl])
 
   if (!value) return null
 
