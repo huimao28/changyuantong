@@ -4,8 +4,10 @@ import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
   ChevronLeft,
+  ChevronRight,
   Copy,
   MapPin,
+  Navigation,
   RotateCcw,
   ZoomIn,
   ZoomOut,
@@ -14,6 +16,7 @@ import {
   ActivityIndicator,
   Dimensions,
   Image,
+  Linking,
   StyleSheet,
   Text,
   View,
@@ -28,7 +31,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GlassSegmented, GlassSurface } from '../components/PaperUI'
 import { PressableScale } from '../components/PressableScale'
 import { showToast } from '../components/Toast'
-import { CAMPUS_ADDRESS, CAMPUS_MAP_SLIDES } from '../services/campusInfo'
+import { Sheet } from '../components/ui'
+import {
+  CAMPUS_ADDRESS,
+  CAMPUS_MAP_SLIDES,
+  CAMPUS_NAV_TARGETS,
+  type CampusNavTarget,
+} from '../services/campusInfo'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
 import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
@@ -41,6 +50,7 @@ export default function CampusMapScreen() {
   const insets = useSafeAreaInsets()
   const [slideId, setSlideId] = useState(CAMPUS_MAP_SLIDES[0].id)
   const [imgLoading, setImgLoading] = useState(true)
+  const [navSheetOpen, setNavSheetOpen] = useState(false)
 
   const activeSlide =
     CAMPUS_MAP_SLIDES.find((s) => s.id === slideId) ?? CAMPUS_MAP_SLIDES[0]
@@ -111,6 +121,24 @@ export default function CampusMapScreen() {
     ],
   }))
 
+  const launchNav = async (target: CampusNavTarget) => {
+    setNavSheetOpen(false)
+    try {
+      await Linking.openURL(target.url)
+    } catch {
+      const geoFallback = CAMPUS_NAV_TARGETS.find((t) => t.id === 'system')?.url
+      if (target.id !== 'system' && geoFallback) {
+        try {
+          await Linking.openURL(geoFallback)
+          return
+        } catch {
+          /* 继续提示未安装 */
+        }
+      }
+      showToast(`未检测到${target.label}，可尝试「系统地图选择器」`)
+    }
+  }
+
   return (
     <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
@@ -169,25 +197,63 @@ export default function CampusMapScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
         <GlassSurface style={styles.addrCard} contentStyle={styles.addrInner}>
-          <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
-            <MapPin size={18} color={colors.indigo} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.addrTitle}>常德学院</Text>
-            <Text style={styles.addrSub}>{CAMPUS_ADDRESS}</Text>
-          </View>
+          <PressableScale
+            onPress={() => setNavSheetOpen(true)}
+            style={styles.addrTapArea}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
+              <MapPin size={18} color={colors.indigo} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.addrTitle}>常德学院</Text>
+              <Text style={styles.addrSub}>{CAMPUS_ADDRESS}</Text>
+            </View>
+          </PressableScale>
+          <PressableScale
+            onPress={() => setNavSheetOpen(true)}
+            style={styles.navBtn}
+          >
+            <Navigation size={13} color={colors.onAccent} />
+            <Text style={styles.navBtnText}>导航</Text>
+          </PressableScale>
           <PressableScale
             onPress={async () => {
               await Clipboard.setStringAsync(CAMPUS_ADDRESS)
               showToast('已复制学校地址')
             }}
-            style={styles.copyBtn}
+            style={styles.copyIconBtn}
+            accessibilityLabel="复制学校地址"
           >
             <Copy size={14} color={colors.indigo} />
-            <Text style={styles.copyBtnText}>复制</Text>
           </PressableScale>
         </GlassSurface>
       </View>
+
+      <Sheet
+        visible={navSheetOpen}
+        onClose={() => setNavSheetOpen(false)}
+        title="前往常德学院"
+        subtitle={CAMPUS_ADDRESS}
+      >
+        <View style={styles.navList}>
+          {CAMPUS_NAV_TARGETS.map((target) => (
+            <PressableScale
+              key={target.id}
+              onPress={() => void launchNav(target)}
+              style={styles.navOptionRow}
+            >
+              <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
+                <Navigation size={16} color={colors.indigo} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.addrTitle}>{target.label}</Text>
+                <Text style={styles.addrSub}>{target.desc}</Text>
+              </View>
+              <ChevronRight size={16} color={colors.subtle} />
+            </PressableScale>
+          ))}
+        </View>
+      </Sheet>
     </View>
   )
 }
@@ -305,19 +371,47 @@ function createStyles(c: ThemeColors) {
       color: c.subtle,
       fontFamily: PAPER_BODY_FONT,
     },
-    copyBtn: {
+    addrTapArea: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    navBtn: {
       height: 36,
-      paddingHorizontal: 12,
+      paddingHorizontal: 13,
       borderRadius: 999,
-      backgroundColor: c.indigoSoft,
+      backgroundColor: c.indigo,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
     },
-    copyBtnText: {
+    navBtnText: {
       fontSize: 12.5,
       fontWeight: '700',
-      color: c.indigo,
+      color: c.onAccent,
+    },
+    copyIconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: c.indigoSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    navList: {
+      gap: 8,
+      paddingBottom: 10,
+    },
+    navOptionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      padding: 12,
+      borderRadius: 18,
+      backgroundColor: c.surface,
+      borderWidth: 1,
+      borderColor: c.line,
     },
   })
 }

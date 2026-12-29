@@ -32,6 +32,45 @@ export interface CampusMapSlide {
 const OFFICIAL_ORIGIN = 'https://www.changdecollege.cn'
 
 export const CAMPUS_ADDRESS = '湖南省常德市武陵区高泗路 806 号'
+export const CAMPUS_COORDS = {
+  name: '常德学院',
+  lat: 29.0642,
+  lon: 111.7185,
+} as const
+
+export interface CampusNavTarget {
+  id: 'amap' | 'baidu' | 'tencent' | 'system'
+  label: string
+  desc: string
+  url: string
+}
+
+export const CAMPUS_NAV_TARGETS: CampusNavTarget[] = [
+  {
+    id: 'amap',
+    label: '高德地图',
+    desc: '在 AMap 中定位并导航到常德学院',
+    url: `androidamap://viewMap?sourceApplication=changyuantong&poiname=${encodeURIComponent(CAMPUS_COORDS.name)}&lat=${CAMPUS_COORDS.lat}&lon=${CAMPUS_COORDS.lon}&dev=0`,
+  },
+  {
+    id: 'baidu',
+    label: '百度地图',
+    desc: '在百度地图中查看常德学院位置',
+    url: `baidumap://map/marker?location=${CAMPUS_COORDS.lat},${CAMPUS_COORDS.lon}&title=${encodeURIComponent(CAMPUS_COORDS.name)}&content=${encodeURIComponent(CAMPUS_ADDRESS)}&coord_type=gcj02&src=changyuantong`,
+  },
+  {
+    id: 'tencent',
+    label: '腾讯地图',
+    desc: '在腾讯地图中查看位置与路线',
+    url: `qqmap://map/marker?marker=coord:${CAMPUS_COORDS.lat},${CAMPUS_COORDS.lon};title:${encodeURIComponent(CAMPUS_COORDS.name)};addr:${encodeURIComponent(CAMPUS_ADDRESS)}&referer=changyuantong`,
+  },
+  {
+    id: 'system',
+    label: '系统地图选择器',
+    desc: '调起手机已安装的任意地图应用',
+    url: `geo:${CAMPUS_COORDS.lat},${CAMPUS_COORDS.lon}?q=${encodeURIComponent(CAMPUS_COORDS.name)}`,
+  },
+]
 
 export const DEFAULT_CAMPUS_PHONES: CampusPhoneItem[] = [
   {
