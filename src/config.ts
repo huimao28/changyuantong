@@ -22,6 +22,12 @@ export const PROJECT_URL = GITHUB_REPO
   ? `https://github.com/${GITHUB_REPO}`
   : 'https://github.com/huimao28/changyuantong'
 
+/** 灰猫应用官方网站 */
+export const OFFICIAL_WEBSITE_URL = 'https://huimaotech.com'
+
+/** 上游开源致谢项目（湖工通 MIT） */
+export const UPSTREAM_HUGONGTONG_URL = 'https://github.com/Hiroshi2233/hugongtong'
+
 /**
  * 可选的夸克网盘更新分享链接（如 https://pan.quark.cn/s/xxxx）。
  * 若 GitHub Release 正文中包含 pan.quark.cn 链接，会优先使用该版本对应的夸克链接。

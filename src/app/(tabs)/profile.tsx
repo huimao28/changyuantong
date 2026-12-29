@@ -12,7 +12,6 @@ import Animated, {
 import {
   CalendarDays,
   ChevronDown,
-  FolderGit2,
   HeartHandshake,
   ChevronRight,
   ChevronUp,
@@ -22,6 +21,7 @@ import {
   Droplets,
   FileText,
   GraduationCap,
+  Info,
   Library,
   LogOut,
   Megaphone,
@@ -68,7 +68,7 @@ import { isoDate, parseISODate, weekNumberFor } from '../../utils/date'
 import { isActive } from '../../utils/course'
 import { totalPeriods } from '../../utils/schedule'
 import { splitUpdateNotes } from '../../utils/updateNotes'
-import { APP_NAME, PROJECT_URL } from '../../config'
+import { APP_NAME } from '../../config'
 import type { ThemeColors } from '../../theme'
 
 function formatTime(timestamp: number | null): string {
@@ -812,23 +812,19 @@ function ProfileScreen() {
             ) : null}
 
             <PressableScale
-              onPress={() => {
-                void Linking.openURL(PROJECT_URL).catch(() => {
-                  appAlert('无法打开链接', '请检查网络后重试。')
-                })
-              }}
+              onPress={() => router.push('/about')}
               style={[
                 styles.row,
                 { borderBottomColor: colors.line },
               ]}
             >
-              <View style={[styles.rowIcon, { backgroundColor: colors.greenSoft }]}>
-                <FolderGit2 size={15} color={colors.green} />
+              <View style={[styles.rowIcon, { backgroundColor: colors.indigoSoft }]}>
+                <Info size={15} color={colors.indigo} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.rowLabel}>开源致谢与仓库</Text>
+                <Text style={styles.rowLabel}>关于{APP_NAME}</Text>
                 <Text style={styles.rowSub} numberOfLines={1}>
-                  常院通 · 基于 Hiroshi2233/hugongtong (MIT) 适配
+                  官网 · GitHub 仓库 · 协议与开源致谢
                 </Text>
               </View>
               <ChevronRight size={15} color={colors.subtle} />
