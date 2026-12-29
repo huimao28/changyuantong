@@ -1,0 +1,18 @@
+{
+  "tag_name": "v1.0.4",
+  "name": "常院通 v1.0.4",
+  "body": "常院通（常德学院）Android 正式版签名安装包（versionName: 1.0.4, versionCode: 5）。",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.0.4",
+  "published_at": "2026-12-29T12:32:51Z",
+  "prerelease": false,
+  "draft": false,
+  "quark_url": "",
+  "assets": [
+    {
+      "name": "changyuantong-1.0.4.apk",
+      "size": 71763784,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.0.4/changyuantong-1.0.4.apk",
+      "digest": "sha256:e6ebcb2e2c43348378e1d333b42f05ebc447f75b6caf65af790a3bedd3e73d4b"
+    }
+  ]
+}
