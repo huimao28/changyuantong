@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.2.0-beta.1",
-  "name": "常院通 v1.2.0-beta.1",
-  "body": "### 更新内容\n- **净享智能洗衣原生直连（Beta 尝鲜）**：在「生活 → 校园卡与水电 → 宿舍洗衣」可直接进入原生净享智能洗衣页面，不再跳转微信小程序：\n  - 支持 **openId / 会话码** 与 **手机号验证码** 两种登录方式，内置 Reqable 抓包引导与一键复制 AI 抓包指令；\n  - 支持按楼栋与洗衣房查看设备空闲/运行状态、**扫码机身二维码** 或手动输入机号查询状态与洗涤价格、使用 **净享余额或校园卡刷卡** 启动洗衣，以及查看历史订单；\n  - 蓝牙洗衣机当前已标注「暂不支持启动」；微信支付与在线充值暂不支持，余额不足时请前往净享微信小程序充值。\n- **新增「关于常院通」页面**：在「我的 → 数据与更新」新增入口，采用灰猫系列 Material 3 Expressive 风格，集中展示应用图标、版本号、简介、灰猫应用官网、GitHub 开源仓库、三大声明入口及湖工通（MIT）开源致谢。\n- **三大声明改为在线同步**：隐私政策、用户协议、风险告知与免责声明现直接从官网 `huimaotech.com` 实时拉取并以原生界面排版展示，支持一键刷新获取最新版本。\n- **修复首次启动跳转 Bug**：修复首次同意三大声明后跳入独立课表页无法退出的问题，同意后正常进入主页且所有二级页面均可顺畅返回。\n\n### 技术细节\n- **净享洗衣协议客户端（`src/services/jingxiang.ts`）**：\n  - 统一 `POST https://server.ricemiso.com/index.php/small_program/...`，JSON body 附带 `code`、请求头携带 `Cookie: PHPSESSID=<code>`、无签名；统一解析 `{ code: \"200\", desc, data }`，HTTP/业务码 `401` 自动清除 `SecureStore` 会话。\n  - 匿名会话初始化流程：随机 32 位 hex 作为 `code` → `small_program/auth/context` 获取 `csrf_token` → `small_program/auth/sendMobileCode`（`mobile` / `request_id` / `csrf_token`）→ `small_program/auth/mobileLogin`（`mobile` / `code` / `csrf_token` / `wx_code` 使用填入的 `openId`）并将返回 `session_id` 存为会话 `code`。\n  - 业务接口覆盖 `user/info`、`building/list`（带 404 容错降级）、`house/list`、`washer/list`（`status` `0` 空闲 / `1-3` 运行中，`blecode` 有值标记蓝牙机禁用启动）、`washer/online`、`parameter/list`、`balance/pay`（`ble_program_version: 1`，`pay_way` `0` 余额 / `2` 刷卡）、`order_wash/list`；二维码解析提取 URL 末段作为 `washer_no`。\n- **在线声明解析（`src/services/legal.ts`）**：移除 `src/constants/legal.ts` 内置硬编码正文，直接拉取 `huimaotech.com/zh-cn/privacy/changyuantong*.html` 并原生解析 `<main class=\"policy-document\">` 内的标题、版本元信息、导语与 `<section>` 正文，配合内存与 `AsyncStorage` 缓存及错误重试，全程零 WebView。\n- **启动导航修复**：`src/app/index.tsx` 同意声明后直接重定向至 `/(tabs)/today`；`src/app/hbeu-login.tsx` 的 `setupMode` 完成/跳过改回 `/(tabs)/today`；`src/app/timetable.tsx` 返回按钮增加 `router.canGoBack()` 兜底回主页。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 12`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.0` 不变。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.2.0-beta.1",
-  "published_at": "2026-12-29T18:44:20Z",
+  "tag_name": "v1.2.0-beta.2",
+  "name": "常院通 v1.2.0-beta.2",
+  "body": "### 更新内容\n- **关于页补全 Sponsor 支持入口**：在「我的 → 关于常院通」页新增灰猫系列同款暖橙色 **Sponsor** 高亮卡片，点击直达 `huimaotech.com/sponsor/` 支持持续开发。\n- **咕咚智能与净享洗衣抓包引导全面升级（零基础可用）**：\n  - 顶部新增 3 项前置准备清单，明确提示需先在 Windows / macOS 电脑上打开并登录 **「电脑版微信」**（手机无需配置代理）；\n  - 重写一键复制的 **傻瓜式 AI 抓包提示词**，要求 AI 用大白话一步步带操作、每次只做一件事，自动指导安装 Reqable 与信任根证书、严格仅过滤目标域名、提取纯字符串、强制提醒关闭代理避免断网，并指引通过微信「文件传输助手」发回手机粘贴；\n  - 同步优化手动保姆级 5 步教程。\n- **包含 `v1.2.0-beta.1` 全部变更**：净享智能洗衣原生直连、灰猫系列 Material 3 Expressive 关于页、三大声明在线同步原生渲染、修复首次启动同意声明后跳课表退不出来的 Bug。\n\n### 技术细节\n- **关于页 Sponsor 卡片**：在 `src/config.ts` 新增 `SPONSOR_URL = 'https://huimaotech.com/sponsor/'`，于 `src/app/about.tsx` 复用灰猫系列浅/深色配色（`#FFE0C2 / #9A4E00` 与 `#593315 / #FFC48A`）渲染高亮外链卡片。\n- **抓包引导页重构**：更新 `src/app/gudong-openid-guide.tsx` 与 `src/app/jingxiang-guide.tsx`，将域名白名单约束（`wxhttps.cootoo.com` / `server.ricemiso.com`）、PC 微信前置条件、Reqable 证书安装与结束关闭代理检查统一固化到 6 步交互式 Prompt 与手动步骤中。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 13`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.0` 不变。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.2.0-beta.2",
+  "published_at": "2026-12-29T19:22:52Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.2.0-beta.1.apk",
-      "size": 72992640,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.2.0-beta.1/changyuantong-1.2.0-beta.1.apk",
-      "digest": "sha256:6dd4b9e1320905b16f2eeeac1f8165487e419c1634d14180dbfc046ba0ca4c36"
+      "name": "changyuantong-1.2.0-beta.2.apk",
+      "size": 72996736,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.2.0-beta.2/changyuantong-1.2.0-beta.2.apk",
+      "digest": "sha256:f94c9339ef2b1daa933c391af73543a26ebf3218916e6a3bebe6a59b0b5fbabc"
     }
   ]
 }
