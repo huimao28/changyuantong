@@ -239,31 +239,215 @@ export async function fetchCampusPhones(): Promise<CampusPhoneItem[]> {
   }
 }
 
-export async function fetchCampusNews(): Promise<CampusNewsItem[]> {
-  const html = await fetchHtml(`${OFFICIAL_ORIGIN}/index/xxyw.htm`, 12000)
+export interface CampusNewsChannel {
+  id: string
+  name: string
+  group: 'school' | 'college'
+  url: string
+  basePath: string
+}
+
+export const CAMPUS_NEWS_CHANNELS: CampusNewsChannel[] = [
+  {
+    id: 'xxyw',
+    name: '学校要闻',
+    group: 'school',
+    url: `${OFFICIAL_ORIGIN}/index/xxyw.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/index/`,
+  },
+  {
+    id: 'home',
+    name: '官网聚焦',
+    group: 'school',
+    url: `${OFFICIAL_ORIGIN}/`,
+    basePath: `${OFFICIAL_ORIGIN}/`,
+  },
+  {
+    id: 'zxxs',
+    name: '在校学生',
+    group: 'school',
+    url: `${OFFICIAL_ORIGIN}/index/zxxs.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/index/`,
+  },
+  {
+    id: 'xxxy',
+    name: '信息学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/xxxy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/xxxy/`,
+  },
+  {
+    id: 'znzz',
+    name: '智能制造学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/znzz/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/znzz/`,
+  },
+  {
+    id: 'znjz',
+    name: '智能建筑学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/znjz/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/znjz/`,
+  },
+  {
+    id: 'yxy',
+    name: '药学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/yxy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/yxy/`,
+  },
+  {
+    id: 'glxy',
+    name: '管理学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/glxy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/glxy/`,
+  },
+  {
+    id: 'jyxy',
+    name: '教育学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/jyxy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/jyxy/`,
+  },
+  {
+    id: 'rwysxy',
+    name: '人文艺术学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/rwysxy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/rwysxy/`,
+  },
+  {
+    id: 'mkszy',
+    name: '马克思主义学院',
+    group: 'college',
+    url: `${OFFICIAL_ORIGIN}/mkszy/index.htm`,
+    basePath: `${OFFICIAL_ORIGIN}/mkszy/`,
+  },
+]
+
+export interface CampusFaqItem {
+  id: string
+  q: string
+  a: string
+}
+
+export const CAMPUS_HELP_FAQS: CampusFaqItem[] = [
+  {
+    id: 'card-paycode',
+    q: '食堂、超市怎么直接用常院通刷码？',
+    a: '进入「生活 → 水电」登录一卡通后，点击顶部卡片「付款码」即可生成动态付款二维码，自动定时刷新，POS 机直接扫码即可扣款。',
+  },
+  {
+    id: 'card-recharge',
+    q: '为什么一卡通余额充值需要去微信，而宿舍水电可以直接充？',
+    a: '学校一卡通余额充值接口限制仅微信服务号渠道可调起微信支付；宿舍电费与冷水则支持在常院通内直接使用一卡通余额完成原生缴费，无需跳转网页。',
+  },
+  {
+    id: 'card-loss',
+    q: '校园卡丢了怎么办？找回后怎么解挂？',
+    a: '在「生活 → 水电」点击「挂失·解挂」即可一键冻结卡片；找回卡片后，在同一弹窗中使用学校安全数字键盘输入 6 位查询密码即可直接解挂。',
+  },
+  {
+    id: 'card-pwd',
+    q: '一卡通查询密码是什么？忘记了怎么改？',
+    a: '默认初始查询密码通常为身份证后 6 位（含 X 一般以 0 代替）。在常院通内支持凭原密码直接修改；如彻底忘记，请携带校园卡或身份证前往卡务中心或在微信校园卡服务号通过短信找回。',
+  },
+  {
+    id: 'jwxt-net',
+    q: '课表同步为什么提示连接失败？',
+    a: '常德学院正方教务系统仅开放校园网内网访问，请在连接学校 Wi-Fi 后使用「导入课表」功能；导入完成后课表会保存在本地，校外离线也可随时查看。',
+  },
+  {
+    id: 'life-mini',
+    q: '热水、门禁和洗衣机怎么快速打开？',
+    a: '「生活 → 热水」集成了易校园 / 青柠热水与净享洗衣；「生活 → 门禁」集成了咕咚智能门禁。因微信/支付宝小程序封闭限制，常院通提供一键复制短链并拉起对应 App 的快捷入口。',
+  },
+]
+
+function resolveChannelUrl(raw: string, basePath: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.startsWith('javascript:') || trimmed.startsWith('#')) return ''
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  if (trimmed.startsWith('//')) return `https:${trimmed}`
+  if (trimmed.startsWith('/')) return `${OFFICIAL_ORIGIN}${trimmed}`
+  if (trimmed.startsWith('../')) {
+    return `${OFFICIAL_ORIGIN}/${trimmed.replace(/^(?:\.\.\/)+/, '')}`
+  }
+  return `${basePath}${trimmed.replace(/^\.\//, '')}`
+}
+
+export async function fetchChannelNews(channelId = 'xxyw'): Promise<CampusNewsItem[]> {
+  const channel =
+    CAMPUS_NEWS_CHANNELS.find((c) => c.id === channelId) ?? CAMPUS_NEWS_CHANNELS[0]
+  const html = await fetchHtml(channel.url, 12000)
   const items: CampusNewsItem[] = []
-  const seen = new Set<string>()
-  const re =
+  const seenUrl = new Set<string>()
+  const seenTitle = new Set<string>()
+
+  // 1. 优先匹配学校要闻列表结构 (<p class="bt"> + <div class="sj">)
+  const structuredRe =
     /<a[^>]+href=["']([^"']+)["'][^>]*>[\s\S]*?<p[^>]*class=["'][^"']*bt[^"']*["'][^>]*>([\s\S]*?)<\/p>[\s\S]*?<div[^>]*class=["'][^"']*sj[^"']*["'][^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/gi
   let match: RegExpExecArray | null
-  while ((match = re.exec(html)) !== null) {
-    const rawHref = match[1]
+  while ((match = structuredRe.exec(html)) !== null) {
     const title = stripTags(match[2])
     const date = stripTags(match[3])
-    if (!title) continue
-    const url = resolveOfficialUrl(rawHref)
-    const key = `${title}|${date}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    const url = resolveChannelUrl(match[1], channel.basePath)
+    if (!title || seenTitle.has(title)) continue
+    seenTitle.add(title)
+    if (url) seenUrl.add(url)
     items.push({
-      id: `${items.length}-${date}`,
+      id: `${channel.id}-${items.length}`,
       title,
       date: date || '近期',
       url,
       source: /mp\.weixin\.qq\.com/i.test(url) ? 'wechat' : 'official',
     })
   }
+  if (items.length > 0) return items
+
+  // 2. 通用常德学院 WebPlus CMS 文章链接解析（覆盖 8 个二级学院与官网聚焦）
+  const genericRe =
+    /<a[^>]+href=["']([^"']*(?:info\/\d+\/\d+\.htm|mp\.weixin\.qq\.com\/s\/[^"']+))["'][^>]*>([\s\S]*?)<\/a>/gi
+  while ((match = genericRe.exec(html)) !== null) {
+    const url = resolveChannelUrl(match[1], channel.basePath)
+    if (!url || seenUrl.has(url)) continue
+    let rawText = stripTags(match[2])
+    if (rawText.length < 6) {
+      const titleAttr = /title=["']([^"']+)["']/i.exec(match[0])
+      if (titleAttr) rawText = stripTags(titleAttr[1])
+    }
+    if (rawText.length < 6) continue
+
+    let date = ''
+    const ymd = /(20\d{2}[-/.]\d{2}[-/.]\d{2})/.exec(rawText)
+    const mdY = /(\d{2}-\d{2})\s+(20\d{2})/.exec(rawText)
+    if (ymd) {
+      date = ymd[1].replace(/[/.]/g, '-')
+      rawText = rawText.replace(ymd[0], '').trim()
+    } else if (mdY) {
+      date = `${mdY[2]}-${mdY[1]}`
+      rawText = rawText.replace(mdY[0], '').trim()
+    }
+    if (!rawText || rawText.length < 5 || seenTitle.has(rawText)) continue
+    seenUrl.add(url)
+    seenTitle.add(rawText)
+    items.push({
+      id: `${channel.id}-${items.length}`,
+      title: rawText,
+      date: date || '近期',
+      url,
+      source: /mp\.weixin\.qq\.com/i.test(url) ? 'wechat' : 'official',
+    })
+    if (items.length >= 40) break
+  }
+
   return items
+}
+
+export async function fetchCampusNews(): Promise<CampusNewsItem[]> {
+  return fetchChannelNews('xxyw')
 }
 
 export async function fetchCampusArticle(

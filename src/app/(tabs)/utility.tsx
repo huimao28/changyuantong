@@ -33,6 +33,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from '../../components/AppDialog'
 import {
+  CardChangePwdSheet,
   CardLossSheet,
   ChargeOrdersSheet,
   PayCodeSheet,
@@ -129,6 +130,7 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
   const [payCodeOpen, setPayCodeOpen] = useState(false)
   const [lossSheetOpen, setLossSheetOpen] = useState(false)
   const [ordersSheetOpen, setOrdersSheetOpen] = useState(false)
+  const [changePwdOpen, setChangePwdOpen] = useState(false)
 
   const [turnoverOpen, setTurnoverOpen] = useState(false)
   const [turnoverLoading, setTurnoverLoading] = useState(false)
@@ -429,6 +431,7 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
       else if (action === 'bill') void openTurnover()
       else if (action === 'loss') setLossSheetOpen(true)
       else if (action === 'orders') setOrdersSheetOpen(true)
+      else if (action === 'changepwd') setChangePwdOpen(true)
     }, 120)
     return () => clearTimeout(timer)
   }, [hbeu, openTurnover, params.action])
@@ -1132,6 +1135,13 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
         open={ordersSheetOpen}
         onClose={() => setOrdersSheetOpen(false)}
         session={hbeu}
+      />
+
+      <CardChangePwdSheet
+        open={changePwdOpen}
+        onClose={() => setChangePwdOpen(false)}
+        session={hbeu}
+        account={card?.account || ''}
       />
 
       <Sheet

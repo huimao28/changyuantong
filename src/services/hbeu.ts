@@ -1199,3 +1199,36 @@ export async function unlostCampusCard(
   return { message: json.data?.errmsg || '校园卡已解挂' }
 }
 
+export async function modifyCampusCardPassword(
+  session: HbeuSession,
+  params: {
+    account: string
+    oldPwd: string
+    oldUuid: string
+    newPwd: string
+    newUuid: string
+    reNewPwd: string
+    reNewUuid: string
+  },
+): Promise<{ message: string }> {
+  const json = (await hbeuRaw(session, '/berserker-app/ykt/tsm/modifyPwd', {
+    method: 'POST',
+    json: {
+      account: params.account,
+      oldpw: `1$1$${params.oldPwd}$1$${params.oldUuid}`,
+      newpw: `1$1$${params.newPwd}$1$${params.newUuid}`,
+      renewpw: `1$1$${params.reNewPwd}$1$${params.reNewUuid}`,
+    },
+  })) as {
+    code?: number
+    msg?: string
+    data?: { retcode?: string; errmsg?: string }
+  }
+  const retcode = String(json.data?.retcode ?? '')
+  if (json.code !== 200 || (retcode && retcode !== '0')) {
+    throw new Error(json.data?.errmsg || json.msg || '修改密码失败，请核对原密码')
+  }
+  return { message: json.data?.errmsg || '校园卡查询密码修改成功' }
+}
+
+

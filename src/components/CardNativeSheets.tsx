@@ -621,6 +621,190 @@ export function ChargeOrdersSheet({ open, onClose, session }: ChargeOrdersSheetP
   )
 }
 
+interface CardChangePwdSheetProps {
+  open: boolean
+  onClose: () => void
+  session: H.HbeuSession | null
+  account: string
+}
+
+export function CardChangePwdSheet({
+  open,
+  onClose,
+  session,
+  account,
+}: CardChangePwdSheetProps) {
+  const { colors } = useTheme()
+  const styles = useStyles()
+  const [step, setStep] = useState<'old' | 'new' | 'confirm'>('old')
+  const [kbLoading, setKbLoading] = useState(false)
+  const [kbError, setKbError] = useState<string | null>(null)
+  const [kb, setKb] = useState<H.SecurityKeyboardData | null>(null)
+  const [digits, setDigits] = useState<string[]>([])
+  const [oldPart, setOldPart] = useState<{ pwd: string; uuid: string } | null>(null)
+  const [newPart, setNewPart] = useState<{ pwd: string; uuid: string } | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const loadKb = useCallback(async () => {
+    if (!session) return
+    setKbLoading(true)
+    setKbError(null)
+    setDigits([])
+    try {
+      const data = await H.fetchSecurityKeyboard(session)
+      setKb(data)
+    } catch (e) {
+      setKbError(friendlyError(e, '加载安全数字键盘失败'))
+    } finally {
+      setKbLoading(false)
+    }
+  }, [session])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (open) {
+        setStep('old')
+        setOldPart(null)
+        setNewPart(null)
+        setDigits([])
+        void loadKb()
+      } else {
+        setDigits([])
+        setKbError(null)
+      }
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [open, loadKb])
+
+  const submitChange = async (confirmTokens: string[], confirmUuid: string) => {
+    if (!session || !account || !oldPart || !newPart) return
+    setSubmitting(true)
+    try {
+      const res = await H.modifyCampusCardPassword(session, {
+        account,
+        oldPwd: oldPart.pwd,
+        oldUuid: oldPart.uuid,
+        newPwd: newPart.pwd,
+        newUuid: newPart.uuid,
+        reNewPwd: confirmTokens.join(''),
+        reNewUuid: confirmUuid,
+      })
+      showToast(res.message || '一卡通查询密码修改成功')
+      onClose()
+    } catch (e) {
+      appAlert('修改失败', friendlyError(e, '修改密码失败，请核对原密码或两次新密码是否一致'))
+      setStep('old')
+      setOldPart(null)
+      setNewPart(null)
+      void loadKb()
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const tapKey = (idx: number) => {
+    if (!kb || submitting || digits.length >= 6) return
+    const token = kb.numberKeyboard[idx]
+    if (token === undefined) return
+    const next = [...digits, token]
+    setDigits(next)
+    if (next.length < 6) return
+
+    if (step === 'old') {
+      setOldPart({ pwd: next.join(''), uuid: kb.uuid })
+      setStep('new')
+      void loadKb()
+    } else if (step === 'new') {
+      setNewPart({ pwd: next.join(''), uuid: kb.uuid })
+      setStep('confirm')
+      void loadKb()
+    } else {
+      void submitChange(next, kb.uuid)
+    }
+  }
+
+  const stepPrompt =
+    step === 'old'
+      ? '第 1 / 3 步：请输入当前 6 位查询密码'
+      : step === 'new'
+        ? '第 2 / 3 步：请输入新的 6 位查询密码'
+        : '第 3 / 3 步：请再次输入新密码确认'
+
+  return (
+    <Sheet visible={open} onClose={onClose} title="修改一卡通查询密码">
+      <View style={styles.lossWrap}>
+        <Text style={styles.kbPrompt}>{stepPrompt}</Text>
+        <View style={styles.pinRow}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <View
+              key={i}
+              style={[
+                styles.pinBox,
+                i < digits.length && { borderColor: colors.indigo },
+              ]}
+            >
+              {i < digits.length ? <View style={styles.pinDot} /> : null}
+            </View>
+          ))}
+        </View>
+
+        {kbLoading || submitting ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="small" color={colors.indigo} />
+            <Text style={styles.qrHint}>
+              {submitting ? '正在提交修改…' : '正在加载安全数字键盘…'}
+            </Text>
+          </View>
+        ) : kbError ? (
+          <View style={styles.centerBox}>
+            <Text style={styles.qrError}>{kbError}</Text>
+            <PressableScale onPress={() => void loadKb()} style={styles.retryBtn}>
+              <RefreshCw size={14} color={colors.onAccent} />
+              <Text style={styles.retryBtnText}>重新加载</Text>
+            </PressableScale>
+          </View>
+        ) : kb ? (
+          <View style={styles.kbGrid}>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <PressableScale key={i} onPress={() => tapKey(i)} style={styles.kbKey}>
+                <Image
+                  source={{ uri: `data:image/png;base64,${kb.numberKeyboardImage[i]}` }}
+                  style={styles.kbImg}
+                  resizeMode="contain"
+                />
+              </PressableScale>
+            ))}
+            <PressableScale
+              onPress={() => {
+                setStep('old')
+                setOldPart(null)
+                setNewPart(null)
+                void loadKb()
+              }}
+              style={[styles.kbKey, styles.kbKeyMuted]}
+            >
+              <RefreshCw size={17} color={colors.muted} />
+            </PressableScale>
+            <PressableScale onPress={() => tapKey(9)} style={styles.kbKey}>
+              <Image
+                source={{ uri: `data:image/png;base64,${kb.numberKeyboardImage[9]}` }}
+                style={styles.kbImg}
+                resizeMode="contain"
+              />
+            </PressableScale>
+            <PressableScale
+              onPress={() => setDigits((d) => d.slice(0, -1))}
+              style={[styles.kbKey, styles.kbKeyMuted]}
+            >
+              <Delete size={18} color={colors.muted} />
+            </PressableScale>
+          </View>
+        ) : null}
+      </View>
+    </Sheet>
+  )
+}
+
 function createStyles(c: ThemeColors) {
   return StyleSheet.create({
     payWrap: { gap: 12 },
