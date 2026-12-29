@@ -2,20 +2,31 @@
 
 常德学院校园生活非官方工具（基于开源项目 [Hiroshi2233/hugongtong](https://github.com/Hiroshi2233/hugongtong) 依 MIT 协议适配改造，Expo / React Native）。
 
+## 下载
+
+- 官网：https://huimaotech.com/zh-cn/apps/changyuantong/
+- 国内下载（夸克网盘）：https://pan.quark.cn/s/23a2be379a36
+- GitHub Release：https://github.com/huimao28/changyuantong/releases/latest
+
 ## 主要功能
 
 - **今日与课表**：今日课程、周课表、常德学院校园天气（默认免密钥 Open-Meteo，可选和风天气）。
 - **融合门户与正方教务同步**：支持登录常德学院融合门户（`https://home.changdecollege.cn:4443/` / 正方统一身份认证与正方云扫码）；连接校园网进入正方教务（`/jwglxt`）后可一键提取整学期课表，并自动记住校内教务地址。
-- **校园卡与电费冷水**：对接常德学院新中新「慧新E校」一卡通（`http://ykt.changdecollege.cn/plat/`），支持查询校园卡余额、近 30 天消费账单、宿舍电费与冷水余量（支持多表切换与官方网页直达）。
-- **宿舍热水与生活**：一键拉起「易校园」宿舍热水独立 App、一键唤起支付宝直达「青柠生活」小程序，并预留独立洗衣机快捷入口配置。
-- **咕咚智能门禁**：支持配置「咕咚智能」Android 包名或小程序/网页链接，一键直达开锁界面。
+- **校园卡与水电**：对接新开普（Synjones）校园卡系统，查询校园卡余额、消费账单、宿舍电费、冷水与热水余量。
+- **饮水机**：独立页签，一键打开热水/饮水机相关服务（易校园、青柠生活等入口）。
+- **咕咚智能门禁（原生开门）**：openId 登录（内置抓包引导，学校列表选择、默认常德学院），支持远程开门、出示动态码、扫码开门与蓝牙开门，不跳小程序。
+- **净享智能洗衣（原生直调，开发中）**：洗衣机列表与状态、余额/校园卡支付启动、订单查询；微信充值需回小程序。
 - **服务大厅与超星图书馆**：聚合融合门户、一卡通、常德学院超星图书馆（`cdxylib2.mh.chaoxing.com`）、超星课程网（`cdxywljxpt.mh.chaoxing.com`）、阳光服务、智慧迎新、常院地图、VR 全景及各二级学院主页。
+- **关于**：「我的」页关于入口，含版本号、官网、GitHub 与三份声明。
 - **纸本设计语言**：内嵌思源宋体（OFL 1.1）、4 套浅/深配色主题（常院纸本 / 夜读纸本 / 海盐蓝绿 / 墨玉流光）与液态玻璃底栏。
 
 ## 隐私与安全
 
-- 仓库与安装包**不内置任何个人账号、密码、JWT 令牌、学号、房间或门禁凭证**。
-- 所有登录均在学校或对应官方 WebView / 官方 App 内完成，登录态与课表数据仅保存在本机。
+- 仓库与安装包**不内置任何个人账号、密码、openId、学号、房间或门禁凭证**。
+- 账号密码、openId 等凭据只保存在本机 SecureStore，直连学校及对应第三方服务接口，不收集、不上报。
+- 隐私政策：https://huimaotech.com/zh-cn/privacy/changyuantong.html
+- 用户协议：https://huimaotech.com/zh-cn/privacy/changyuantong-terms.html
+- 免责声明：https://huimaotech.com/zh-cn/privacy/changyuantong-disclaimer.html
 
 ## 本地运行与打包
 
