@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react'
 import * as Clipboard from 'expo-clipboard'
-import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
   AlertTriangle,
+  ArrowLeft,
   BookOpen,
   Check,
-  ChevronLeft,
   Copy,
   HelpCircle,
   KeyRound,
@@ -19,10 +18,12 @@ import {
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from '../components/AppDialog'
+import { GlassSurface } from '../components/PaperUI'
 import { PressableScale } from '../components/PressableScale'
 import { GUDONG_WECHAT_SHORT_LINK } from '../config'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
+import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 
 export const GUDONG_AI_PROMPT = `请帮我获取「咕咚智能」微信小程序的 openId（用于常院通门禁登录）。我在电脑上已经登录电脑微信，并在电脑微信里打开过「咕咚智能」小程序。
 
@@ -210,31 +211,29 @@ export default function GudongOpenIdGuideScreen() {
 
   return (
     <View style={styles.root}>
-      <StatusBar style="light" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+
+      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+        <PressableScale onPress={goBackToAccess} style={styles.backBtn} hitSlop={8}>
+          <ArrowLeft size={20} color={colors.text} />
+        </PressableScale>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.topTitle}>获取咕咚 openId 教程</Text>
+          <Text style={styles.topSub}>电脑微信 + AI 本地工作模式 · 抓一次永久复用</Text>
+        </View>
+      </View>
+
       <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 112 }}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: insets.bottom + 112 },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <LinearGradient
-          colors={
-            mode === 'dark'
-              ? ['#7f1d1d', '#991b1b', '#9c252b']
-              : ['#9c252b', '#b91c1c', '#dc2626']
-          }
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.hero, { paddingTop: insets.top + 8 }]}
-        >
-          <View style={styles.heroTop}>
-            <PressableScale onPress={goBackToAccess} style={styles.backBtn} hitSlop={8}>
-              <ChevronLeft size={20} color="#fff" />
-            </PressableScale>
-            <Text style={styles.heroTopTitle}>小白图文教程</Text>
-            <View style={{ width: 34 }} />
-          </View>
+        <GlassSurface style={styles.heroCard} contentStyle={styles.heroInner}>
           <View style={styles.heroBadge}>
-            <BookOpen size={15} color="#fff" />
-            <Text style={styles.heroBadgeText}>咕咚智能门禁 · 获取 openId</Text>
+            <BookOpen size={14} color={colors.indigo} />
+            <Text style={styles.heroBadgeText}>咕咚智能门禁 · 小白教程</Text>
           </View>
           <Text style={styles.heroTitle}>
             用电脑微信 + AI 助手{'\n'}一步步拿到咕咚 openId
@@ -253,7 +252,7 @@ export default function GudongOpenIdGuideScreen() {
               <Text style={styles.heroPillText}>仅加密存在本机</Text>
             </View>
           </View>
-        </LinearGradient>
+        </GlassSurface>
 
         <View style={styles.body}>
           <View style={styles.prepareCard}>
@@ -448,47 +447,67 @@ export default function GudongOpenIdGuideScreen() {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.background },
-    hero: {
-      paddingHorizontal: 18,
-      paddingBottom: 26,
-      borderBottomLeftRadius: 28,
-      borderBottomRightRadius: 28,
+    topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingBottom: 10,
     },
-    heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     backBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: 11,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.18)',
+      backgroundColor: colors.surface,
     },
-    heroTopTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
+    topTitle: {
+      color: colors.text,
+      fontSize: 17,
+      fontFamily: PAPER_SERIF_FONT,
+      fontWeight: '800',
+    },
+    topSub: {
+      marginTop: 2,
+      color: colors.muted,
+      fontSize: 10.5,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    scrollContent: { paddingHorizontal: 14, paddingTop: 4 },
+    heroCard: {
+      borderRadius: 28,
+      marginBottom: 12,
+      backgroundColor: colors.indigoSoft,
+    },
+    heroInner: {
+      padding: 20,
+    },
     heroBadge: {
-      marginTop: 18,
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
       gap: 6,
       paddingHorizontal: 10,
-      height: 28,
+      height: 26,
       borderRadius: 999,
-      backgroundColor: 'rgba(255,255,255,0.18)',
+      backgroundColor: colors.indigo + '1F',
     },
-    heroBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+    heroBadgeText: { color: colors.indigo, fontSize: 11, fontWeight: '700' },
     heroTitle: {
-      marginTop: 10,
-      color: '#fff',
+      marginTop: 12,
+      color: colors.text,
       fontSize: 21,
+      fontFamily: PAPER_SERIF_FONT,
       fontWeight: '800',
       lineHeight: 30,
-      letterSpacing: 0.2,
     },
     heroSub: {
       marginTop: 8,
-      color: 'rgba(255,255,255,0.88)',
-      fontSize: 11.5,
-      lineHeight: 18,
+      color: colors.muted,
+      fontSize: 12,
+      lineHeight: 19,
+      fontFamily: PAPER_BODY_FONT,
     },
     heroPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
     heroPill: {
@@ -497,10 +516,10 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 999,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(255,255,255,0.18)',
+      backgroundColor: colors.surface,
     },
-    heroPillText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-    body: { marginTop: -14, paddingHorizontal: 14 },
+    heroPillText: { color: colors.indigo, fontSize: 10.5, fontWeight: '700' },
+    body: {},
     cardTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
     prepareCard: {
       padding: 15,
