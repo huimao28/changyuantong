@@ -183,6 +183,23 @@ export const HBEU_APPS_FALLBACK: HbeuAppItem[] = [
   { appName: '帮助中心', appCode: 'help-center', website: '/plat/?name=help', bh: 19, appOrder: 7, flagIsLoginRequired: 1 },
 ]
 
+function nativeRouteForHbeuCode(code: string, isElecOrWater: boolean): string | undefined {
+  if (isElecOrWater) return '/(tabs)/life?segment=water'
+  switch (code) {
+    case 'pay-code':
+      return '/(tabs)/life?segment=water&action=paycode'
+    case 'bill':
+    case 'statistics':
+      return '/(tabs)/life?segment=water&action=bill'
+    case 'card-lost':
+      return '/(tabs)/life?segment=water&action=loss'
+    case 'card-bag':
+      return '/(tabs)/life?segment=water'
+    default:
+      return undefined
+  }
+}
+
 export function toHbeuServiceApps(items: HbeuAppItem[]): ServiceApp[] {
   const sorted = [...items].sort((a, b) => Number(a.appOrder ?? 999) - Number(b.appOrder ?? 999))
   const result: ServiceApp[] = []
@@ -196,6 +213,7 @@ export function toHbeuServiceApps(items: HbeuAppItem[]): ServiceApp[] {
       /^(electricity|water)/i.test(code) || /电费|冷水|水费/.test(item.appName || '')
     const metaKey = isElecOrWater ? 'electricity' : code
     const meta = HBEU_APP_META[metaKey] ?? DEFAULT_META
+    const nativeRoute = nativeRouteForHbeuCode(code, isElecOrWater)
     seen.add(code)
     result.push({
       id: `ykt:${code}`,
@@ -207,7 +225,8 @@ export function toHbeuServiceApps(items: HbeuAppItem[]): ServiceApp[] {
       bg: meta.bg,
       category: meta.category,
       hot: meta.hot,
-      requiresLogin: Number(item.flagIsLoginRequired ?? 1) !== 0,
+      requiresLogin: nativeRoute ? false : Number(item.flagIsLoginRequired ?? 1) !== 0,
+      nativeRoute,
       source: 'hbeu',
       hbeuApp: item,
     })
@@ -280,12 +299,13 @@ const EXTRA_APPS: ServiceApp[] = [
   {
     id: 'campus-map',
     name: '常院地图',
-    desc: '校区布局与建筑示意',
+    desc: '校区平面图 · 原生缩放导览',
     url: 'https://www.changdecollege.cn/xxgk/cydt.htm',
     icon: Map,
     color: '#0f766e',
     bg: '#ccfbf1',
     category: '信息',
+    nativeRoute: '/campus-map',
     source: 'mobile',
   },
 ]
@@ -294,12 +314,13 @@ const DESKTOP_APPS: ServiceApp[] = [
   {
     id: 'news',
     name: '学校要闻',
-    desc: '常德学院校园新闻',
+    desc: '常德学院校园新闻 · 原生阅读',
     url: 'https://www.changdecollege.cn/index/xxyw.htm',
     icon: Newspaper,
     color: '#b91c1c',
     bg: '#fee2e2',
     category: '信息',
+    nativeRoute: '/campus-news',
     source: 'desktop',
   },
   {
@@ -316,12 +337,13 @@ const DESKTOP_APPS: ServiceApp[] = [
   {
     id: 'phones',
     name: '主要服务电话',
-    desc: '校内各部门联系电话',
+    desc: '校内各部门电话 · 一键拨号',
     url: 'https://www.changdecollege.cn/info/2441/3901.htm',
     icon: Phone,
     color: '#0f766e',
     bg: '#d1fae5',
     category: '信息',
+    nativeRoute: '/campus-phones',
     source: 'desktop',
   },
   {
@@ -444,13 +466,27 @@ export const EHALL_SERVICE_APPS: ServiceApp[] = [
   {
     id: 'ehall-card',
     name: '校园卡与水电',
-    desc: '一卡通余额 · 账单 · 电费冷水',
+    desc: '余额 · 账单 · 挂失 · 电费冷水',
     url: `${YKT_BASE}/plat/`,
     icon: CreditCard,
     color: '#0ea5e9',
     bg: '#e0f2fe',
     category: '生活',
     hot: true,
+    nativeRoute: '/(tabs)/life?segment=water',
+    source: 'ehall',
+  },
+  {
+    id: 'life-paycode',
+    name: '校园付款码',
+    desc: '食堂超市扫码付款 · 原生刷新',
+    url: '',
+    icon: QrCode,
+    color: '#059669',
+    bg: '#d1fae5',
+    category: '生活',
+    hot: true,
+    nativeRoute: '/(tabs)/life?segment=water&action=paycode',
     source: 'ehall',
   },
   {
@@ -504,8 +540,8 @@ export const EHALL_SERVICE_APPS: ServiceApp[] = [
   },
   {
     id: 'life-hotwater',
-    name: '青柠热水',
-    desc: '支付宝小程序 · 一键直达',
+    name: '热水与洗衣',
+    desc: '易校园 / 青柠热水 · 净享洗衣',
     url: '',
     icon: Flame,
     color: '#b85f2d',
@@ -526,6 +562,44 @@ export const EHALL_SERVICE_APPS: ServiceApp[] = [
     category: '生活',
     hot: true,
     nativeRoute: '/(tabs)/life?segment=access',
+    source: 'ehall',
+  },
+  {
+    id: 'info-news',
+    name: '校园要闻',
+    desc: '常德学院官网新闻原生阅读',
+    url: '',
+    icon: Newspaper,
+    color: '#b91c1c',
+    bg: '#fee2e2',
+    category: '信息',
+    hot: true,
+    nativeRoute: '/campus-news',
+    source: 'ehall',
+  },
+  {
+    id: 'info-phones',
+    name: '校内电话本',
+    desc: '各部门联系方式 · 一键拨号',
+    url: '',
+    icon: Phone,
+    color: '#0f766e',
+    bg: '#d1fae5',
+    category: '信息',
+    hot: true,
+    nativeRoute: '/campus-phones',
+    source: 'ehall',
+  },
+  {
+    id: 'info-map',
+    name: '常院地图',
+    desc: '高清校园鸟瞰图原生缩放',
+    url: '',
+    icon: Map,
+    color: '#0284c7',
+    bg: '#e0f2fe',
+    category: '信息',
+    nativeRoute: '/campus-map',
     source: 'ehall',
   },
 ]

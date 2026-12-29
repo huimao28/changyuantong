@@ -1,16 +1,19 @@
-import { useCallback, useMemo, useState } from 'react'
-import { router, useFocusEffect } from 'expo-router'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   AlertTriangle,
   Building2,
+  ChevronLeft,
   ChevronRight,
   CreditCard,
   Droplets,
   ExternalLink,
+  History,
   Info,
   Lock,
+  QrCode,
   ReceiptText,
   RefreshCw,
   ShieldCheck,
@@ -29,6 +32,11 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from '../../components/AppDialog'
+import {
+  CardLossSheet,
+  ChargeOrdersSheet,
+  PayCodeSheet,
+} from '../../components/CardNativeSheets'
 import { GlassSurface, PaperSectionHeader } from '../../components/PaperUI'
 import { PressableScale } from '../../components/PressableScale'
 import { showToast } from '../../components/Toast'
@@ -46,14 +54,32 @@ function openWeb(url: string, title: string, extra?: Record<string, string>) {
   router.push({ pathname: '/webview', params: { url, title, ...extra } })
 }
 
-function formatTurnoverAmount(item: Record<string, unknown>): string {
+function parseTurnoverYuan(item: Record<string, unknown>): number | null {
   const raw =
-    item.tranamt ?? item.amount ?? item.money ?? item.transAmt ?? item.txamt ?? 0
+    item.tranamt ?? item.amount ?? item.money ?? item.transAmt ?? item.txamt
   const num = Number(raw)
-  if (!Number.isFinite(num)) return '--'
-  // 新中新流水字段通常以分为单位（或已为元），这里兼容两种格式
-  const yuan = Math.abs(num) >= 100 && Number.isInteger(num) ? num / 100 : num
-  return `${yuan >= 0 ? '' : '-'}¥${Math.abs(yuan).toFixed(2)}`
+  if (!Number.isFinite(num)) return null
+  return Math.abs(num) >= 100 && Number.isInteger(num) ? num / 100 : num
+}
+
+function formatTurnoverAmount(item: Record<string, unknown>): string {
+  const yuan = parseTurnoverYuan(item)
+  if (yuan === null) return '--'
+  return `${yuan > 0 ? '+' : yuan < 0 ? '-' : ''}¥${Math.abs(yuan).toFixed(2)}`
+}
+
+function getMonthRange(offset: number): { label: string; timeFrom: string; timeTo: string } {
+  const now = new Date()
+  const target = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+  const y = target.getFullYear()
+  const m = target.getMonth()
+  const lastDay = new Date(y, m + 1, 0).getDate()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    label: `${y}年${m + 1}月`,
+    timeFrom: `${y}-${pad(m + 1)}-01`,
+    timeTo: `${y}-${pad(m + 1)}-${pad(lastDay)}`,
+  }
 }
 
 export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {}) {
@@ -81,11 +107,18 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
   const styles = useStyles()
   const insets = useSafeAreaInsets()
 
+  const params = useLocalSearchParams<{ action?: string }>()
   const [refreshing, setRefreshing] = useState(false)
+  const [payCodeOpen, setPayCodeOpen] = useState(false)
+  const [lossSheetOpen, setLossSheetOpen] = useState(false)
+  const [ordersSheetOpen, setOrdersSheetOpen] = useState(false)
+
   const [turnoverOpen, setTurnoverOpen] = useState(false)
   const [turnoverLoading, setTurnoverLoading] = useState(false)
   const [turnoverList, setTurnoverList] = useState<Record<string, unknown>[]>([])
   const [turnoverError, setTurnoverError] = useState<string | null>(null)
+  const [billMonthOffset, setBillMonthOffset] = useState(0)
+  const [billFilter, setBillFilter] = useState<'all' | 'expense' | 'income'>('all')
 
   const [roomSheetOpen, setRoomSheetOpen] = useState(false)
   const [roomLoading, setRoomLoading] = useState(false)
@@ -132,19 +165,6 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
 
   const openOneCardLogin = () => {
     openWeb(H.ONECARD_SSO_URL, '登录常德学院一卡通', { closeOnToken: '1' })
-  }
-
-  const openOneCardPortal = (path = '/plat/', title = '常德学院一卡通') => {
-    const token = hbeu?.access_token
-    const base = `${H.HBEU_BASE}${path}`
-    const sep = base.includes('?') ? '&' : '?'
-    const isPlatRoot = path === '/plat/'
-    const target = token
-      ? isPlatRoot
-        ? `${base}?name=loginTransit&synjones-auth=${encodeURIComponent(token)}&loginFrom=h5&synAccessSource=h5`
-        : `${base}${sep}synjones-auth=${encodeURIComponent(token)}&loginFrom=h5&synAccessSource=h5`
-      : base
-    openWeb(target, title)
   }
 
   const activeMeter = elecMeters.find((m) => m.id === activeElecId) ?? elecMeters[0] ?? null
@@ -327,23 +347,74 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
     await executePaySubmission(method, null)
   }
 
-  const openTurnover = async () => {
+  const loadTurnoverForMonth = useCallback(
+    async (offset: number) => {
+      if (!hbeu) return
+      setTurnoverLoading(true)
+      setTurnoverError(null)
+      try {
+        const range = getMonthRange(offset)
+        const res = await H.fetchHbeuTurnover(hbeu, 1, 80, {
+          timeFrom: range.timeFrom,
+          timeTo: range.timeTo,
+        })
+        setTurnoverList(res.list)
+      } catch (err) {
+        setTurnoverError(friendlyError(err, '暂时无法加载账单，请稍后重试。'))
+      } finally {
+        setTurnoverLoading(false)
+      }
+    },
+    [hbeu],
+  )
+
+  const openTurnover = useCallback(async () => {
     if (!hbeu) {
       openOneCardLogin()
       return
     }
+    setBillMonthOffset(0)
+    setBillFilter('all')
     setTurnoverOpen(true)
-    setTurnoverLoading(true)
-    setTurnoverError(null)
-    try {
-      const res = await H.fetchHbeuTurnover(hbeu, 1, 30)
-      setTurnoverList(res.list)
-    } catch (err) {
-      setTurnoverError(friendlyError(err, '暂时无法加载账单，请稍后重试。'))
-    } finally {
-      setTurnoverLoading(false)
-    }
+    await loadTurnoverForMonth(0)
+  }, [hbeu, loadTurnoverForMonth])
+
+  const changeBillMonth = (delta: number) => {
+    const next = Math.min(0, billMonthOffset + delta)
+    if (next === billMonthOffset) return
+    setBillMonthOffset(next)
+    void loadTurnoverForMonth(next)
   }
+
+  const billMonthInfo = useMemo(() => getMonthRange(billMonthOffset), [billMonthOffset])
+  const billStats = useMemo(() => {
+    let expense = 0
+    let income = 0
+    const filtered: Record<string, unknown>[] = []
+    for (const item of turnoverList) {
+      const yuan = parseTurnoverYuan(item)
+      if (yuan !== null) {
+        if (yuan < 0) expense += Math.abs(yuan)
+        else if (yuan > 0) income += yuan
+      }
+      if (billFilter === 'expense' && (yuan === null || yuan >= 0)) continue
+      if (billFilter === 'income' && (yuan === null || yuan <= 0)) continue
+      filtered.push(item)
+    }
+    return { expense, income, filtered }
+  }, [billFilter, turnoverList])
+
+  useEffect(() => {
+    const action = params.action
+    if (!action || !hbeu) return
+    const timer = setTimeout(() => {
+      if (action === 'paycode') setPayCodeOpen(true)
+      else if (action === 'bill') void openTurnover()
+      else if (action === 'loss') setLossSheetOpen(true)
+      else if (action === 'orders') setOrdersSheetOpen(true)
+    }, 120)
+    return () => clearTimeout(timer)
+  }, [hbeu, openTurnover, params.action])
 
   const loadSelectLevel = async (
     feeItem: H.ChargeFeeItem,
@@ -527,22 +598,24 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
           ) : (
             <View style={styles.heroQuickRow}>
               <PressableScale
-                onPress={() => openOneCardPortal('/plat/', '常德学院一卡通')}
+                onPress={() => setPayCodeOpen(true)}
                 style={styles.heroChip}
               >
-                <CreditCard size={13} color="#FFFFFF" />
-                <Text style={styles.heroChipText}>一卡通首页</Text>
+                <QrCode size={13} color="#FFFFFF" />
+                <Text style={styles.heroChipText}>付款码</Text>
               </PressableScale>
               <PressableScale onPress={() => void openTurnover()} style={styles.heroChip}>
                 <ReceiptText size={13} color="#FFFFFF" />
-                <Text style={styles.heroChipText}>消费账单</Text>
+                <Text style={styles.heroChipText}>账单统计</Text>
               </PressableScale>
               <PressableScale
-                onPress={() => openOneCardPortal('/campus-card/?name=cardOperation', '挂失·解挂')}
+                onPress={() => setLossSheetOpen(true)}
                 style={styles.heroChip}
               >
                 <Wallet size={13} color="#FFFFFF" />
-                <Text style={styles.heroChipText}>挂失·解挂</Text>
+                <Text style={styles.heroChipText}>
+                  {card?.lost ? '立即解挂' : '挂失·解挂'}
+                </Text>
               </PressableScale>
             </View>
           )}
@@ -558,7 +631,7 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
         <View style={styles.noticePill}>
           <Info size={14} color={colors.indigo} />
           <Text style={styles.noticeText}>
-            一卡通在 App 内支持登录查询余额、消费账单与电费冷水；在线充值受微信渠道限制，充值请前往微信校园卡服务号。
+            付款码、月度账单统计、校园卡挂失/解挂及宿舍水电缴费均已在 App 内原生完成；一卡通卡片充值受微信渠道限制仍需在微信校园卡服务号操作。
           </Text>
         </View>
 
@@ -672,6 +745,15 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
                 <ExternalLink size={13} color={colors.onAccent} />
               </PressableScale>
             )}
+            {hbeu ? (
+              <PressableScale
+                onPress={() => setOrdersSheetOpen(true)}
+                style={styles.iconSquareBtn}
+                accessibilityLabel="水电缴费记录"
+              >
+                <History size={16} color={colors.indigo} />
+              </PressableScale>
+            ) : null}
             {hbeu ? (
               <PressableScale
                 onPress={openElecWeb}
@@ -894,26 +976,101 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
       <Sheet
         visible={turnoverOpen}
         onClose={() => setTurnoverOpen(false)}
-        title="近 30 天校园卡账单"
+        title="校园卡账单与统计"
       >
+        <View style={styles.billMonthRow}>
+          <PressableScale
+            onPress={() => changeBillMonth(-1)}
+            style={styles.monthArrowBtn}
+            accessibilityLabel="上一个月"
+          >
+            <ChevronLeft size={16} color={colors.indigo} />
+          </PressableScale>
+          <Text style={styles.billMonthLabel}>{billMonthInfo.label}</Text>
+          <PressableScale
+            onPress={() => changeBillMonth(1)}
+            disabled={billMonthOffset >= 0}
+            style={[
+              styles.monthArrowBtn,
+              billMonthOffset >= 0 && { opacity: 0.35 },
+            ]}
+            accessibilityLabel="下一个月"
+          >
+            <ChevronRight size={16} color={colors.indigo} />
+          </PressableScale>
+        </View>
+
+        <View style={styles.billSummaryStrip}>
+          <View style={styles.billStatItem}>
+            <Text style={styles.billStatLabel}>本月支出</Text>
+            <Text style={[styles.billStatVal, { color: colors.red }]}>
+              ¥{billStats.expense.toFixed(2)}
+            </Text>
+          </View>
+          <View style={styles.billStatDivider} />
+          <View style={styles.billStatItem}>
+            <Text style={styles.billStatLabel}>收入 / 充值</Text>
+            <Text style={[styles.billStatVal, { color: colors.green }]}>
+              ¥{billStats.income.toFixed(2)}
+            </Text>
+          </View>
+          <View style={styles.billStatDivider} />
+          <View style={styles.billStatItem}>
+            <Text style={styles.billStatLabel}>账单笔数</Text>
+            <Text style={styles.billStatVal}>{turnoverList.length}</Text>
+          </View>
+        </View>
+
+        <View style={styles.billFilterRow}>
+          {(
+            [
+              { key: 'all', label: '全部' },
+              { key: 'expense', label: '仅支出' },
+              { key: 'income', label: '仅收入' },
+            ] as const
+          ).map((f) => {
+            const active = billFilter === f.key
+            return (
+              <PressableScale
+                key={f.key}
+                onPress={() => setBillFilter(f.key)}
+                style={[
+                  styles.billFilterChip,
+                  active && { backgroundColor: colors.indigo },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.billFilterText,
+                    active && { color: colors.onAccent },
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </PressableScale>
+            )
+          })}
+        </View>
+
         {turnoverLoading ? (
           <View style={styles.sheetCenter}>
             <ActivityIndicator size="small" color={colors.indigo} />
-            <Text style={styles.sheetMuted}>正在加载流水…</Text>
+            <Text style={styles.sheetMuted}>正在加载本月流水…</Text>
           </View>
         ) : turnoverError ? (
           <Text style={styles.inlineError}>{turnoverError}</Text>
-        ) : turnoverList.length === 0 ? (
+        ) : billStats.filtered.length === 0 ? (
           <View style={styles.sheetCenter}>
-            <Text style={styles.sheetMuted}>近 30 天暂无消费记录</Text>
+            <Text style={styles.sheetMuted}>本月暂无符合条件的账单记录</Text>
           </View>
         ) : (
-          <ScrollView style={{ maxHeight: 380 }}>
-            {turnoverList.map((item, idx) => {
+          <ScrollView style={{ maxHeight: 340 }} showsVerticalScrollIndicator={false}>
+            {billStats.filtered.map((item, idx) => {
               const title = String(
                 item.mercname ?? item.resume ?? item.tranname ?? item.abstracts ?? '校园卡消费',
               )
               const time = String(item.occtime ?? item.effectdateStr ?? item.jndatetime ?? '')
+              const yuan = parseTurnoverYuan(item)
               return (
                 <View key={idx} style={styles.billRow}>
                   <View style={{ flex: 1 }}>
@@ -922,13 +1079,43 @@ export function UtilityScreen({ embedded = false }: { embedded?: boolean } = {})
                     </Text>
                     <Text style={styles.billTime}>{time || '--'}</Text>
                   </View>
-                  <Text style={styles.billAmt}>{formatTurnoverAmount(item)}</Text>
+                  <Text
+                    style={[
+                      styles.billAmt,
+                      yuan !== null && yuan > 0 && { color: colors.green },
+                    ]}
+                  >
+                    {formatTurnoverAmount(item)}
+                  </Text>
                 </View>
               )
             })}
           </ScrollView>
         )}
       </Sheet>
+
+      <PayCodeSheet
+        open={payCodeOpen}
+        onClose={() => setPayCodeOpen(false)}
+        session={hbeu}
+        fallbackAccount={card?.account}
+      />
+
+      <CardLossSheet
+        open={lossSheetOpen}
+        onClose={() => setLossSheetOpen(false)}
+        session={hbeu}
+        account={card?.account || ''}
+        balance={card?.balance}
+        lost={Boolean(card?.lost)}
+        onSuccess={refreshCard}
+      />
+
+      <ChargeOrdersSheet
+        open={ordersSheetOpen}
+        onClose={() => setOrdersSheetOpen(false)}
+        session={hbeu}
+      />
 
       <Sheet
         visible={roomSheetOpen}
@@ -1337,6 +1524,73 @@ function createStyles(colors: ThemeColors) {
       color: colors.text,
       fontSize: 15,
       fontWeight: '700',
+    },
+    billMonthRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    monthArrowBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.indigoSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    billMonthLabel: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: colors.text,
+      fontFamily: PAPER_SERIF_FONT,
+    },
+    billSummaryStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      borderRadius: 18,
+      backgroundColor: colors.surfaceAlt,
+      paddingVertical: 11,
+      paddingHorizontal: 8,
+      marginBottom: 10,
+    },
+    billStatItem: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    billStatDivider: {
+      width: StyleSheet.hairlineWidth,
+      height: 26,
+      backgroundColor: colors.line,
+    },
+    billStatLabel: {
+      fontSize: 11,
+      color: colors.muted,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    billStatVal: {
+      marginTop: 3,
+      fontSize: 14,
+      fontWeight: '700',
+      color: colors.text,
+      fontVariant: ['tabular-nums'],
+    },
+    billFilterRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 10,
+    },
+    billFilterChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.surfaceAlt,
+    },
+    billFilterText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.muted,
+      fontFamily: PAPER_BODY_FONT,
     },
   })
 }

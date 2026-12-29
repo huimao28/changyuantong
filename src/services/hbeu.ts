@@ -1015,16 +1015,19 @@ export async function fetchChargeOrders(
   return Array.isArray(json.data) ? json.data : []
 }
 
-export async function fetchHbeuTurnover (
+export async function fetchHbeuTurnover(
   session: HbeuSession,
   page = 1,
-  size = 20,
+  size = 50,
+  range?: { timeFrom?: string; timeTo?: string },
 ): Promise<{ total: number; list: Record<string, unknown>[] }> {
   const now = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
-  const timeTo = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const defaultTo = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
   const from = new Date(now.getTime() - 30 * 24 * 3600 * 1000)
-  const timeFrom = `${from.getFullYear()}-${pad(from.getMonth() + 1)}-${pad(from.getDate())}`
+  const defaultFrom = `${from.getFullYear()}-${pad(from.getMonth() + 1)}-${pad(from.getDate())}`
+  const timeFrom = range?.timeFrom || defaultFrom
+  const timeTo = range?.timeTo || defaultTo
   const json = (await hbeuRaw(session, '/berserker-search/search/personal/turnover', {
     query: { size, current: page, timeFrom, timeTo },
   })) as { data?: { records?: Record<string, unknown>[]; total?: number } }
@@ -1033,3 +1036,166 @@ export async function fetchHbeuTurnover (
     list: json.data?.records ?? [],
   }
 }
+
+export interface PayCodeMethod {
+  id: number
+  code: string
+  account: string
+  payacc: string
+  paytype: string
+  status: number
+  label: string
+  balanceText?: string
+}
+
+export async function fetchPayCodeMethods(
+  session: HbeuSession,
+): Promise<PayCodeMethod[]> {
+  const json = (await hbeuRaw(session, '/berserker-app/ykt/tsm/codebarPayinfo')) as {
+    code?: number
+    msg?: string
+    data?: Record<string, unknown>[]
+  }
+  const rows = Array.isArray(json.data) ? json.data : []
+  return rows.map((row, idx) => {
+    const code = String(row.code ?? 'CARD')
+    const account = String(row.account ?? '')
+    const payacc = String(row.payacc ?? '###')
+    const paytype = String(row.paytype ?? '1')
+    let balanceText: string | undefined
+    if (code === 'CARD') {
+      const fen = Number(row.db_balance ?? 0) + Number(row.unsettle_amount ?? 0)
+      if (Number.isFinite(fen)) balanceText = `¥${(fen / 100).toFixed(2)}`
+    } else if (code === 'ACCOUNT') {
+      const fen = Number(row.accinfo_balance ?? 0)
+      if (Number.isFinite(fen)) balanceText = `¥${(fen / 100).toFixed(2)}`
+    }
+    const label =
+      String(row.payname ?? row.name ?? '').trim() ||
+      (code === 'CARD' ? '校园卡账户' : code === 'ACCOUNT' ? '电子账户' : '银行卡')
+    return {
+      id: Number(row.id ?? idx),
+      code,
+      account,
+      payacc,
+      paytype,
+      status: Number(row.status ?? 1),
+      label,
+      balanceText,
+    }
+  })
+}
+
+export interface PayBarCodeResult {
+  barcodes: string[]
+  expires: number
+}
+
+export async function fetchPayBarCode(
+  session: HbeuSession,
+  method: Pick<PayCodeMethod, 'account' | 'payacc' | 'paytype'>,
+): Promise<PayBarCodeResult> {
+  const json = (await hbeuRaw(session, '/berserker-app/ykt/tsm/batchGetBarCodeGet', {
+    query: {
+      account: method.account,
+      payacc: method.payacc,
+      paytype: method.paytype,
+    },
+  })) as {
+    code?: number
+    msg?: string
+    data?: {
+      barcode?: string[]
+      expires?: number
+      errmsg?: string
+    }
+  }
+  const barcodes = Array.isArray(json.data?.barcode)
+    ? json.data!.barcode.filter((b): b is string => typeof b === 'string' && b.length > 0)
+    : []
+  if (!barcodes.length) {
+    throw new Error(json.data?.errmsg || json.msg || '获取付款码失败，请稍后重试')
+  }
+  return {
+    barcodes,
+    expires: Math.max(30, Number(json.data?.expires ?? 60)),
+  }
+}
+
+export interface SecurityKeyboardData {
+  uuid: string
+  numberKeyboard: string[]
+  numberKeyboardImage: string[]
+}
+
+export async function fetchSecurityKeyboard(
+  session: HbeuSession,
+): Promise<SecurityKeyboardData> {
+  const json = (await hbeuRaw(session, '/berserker-secure/keyboard', {
+    query: { type: 'Number', order: 1 },
+  })) as {
+    code?: number
+    msg?: string
+    data?: {
+      uuid?: string
+      numberKeyboard?: string[]
+      numberKeyboardImage?: string[]
+    }
+  }
+  const uuid = json.data?.uuid
+  const keys = json.data?.numberKeyboard
+  const imgs = json.data?.numberKeyboardImage
+  if (!uuid || !Array.isArray(keys) || !Array.isArray(imgs) || keys.length < 10) {
+    throw new Error(json.msg || '加载安全密码键盘失败')
+  }
+  return {
+    uuid,
+    numberKeyboard: keys,
+    numberKeyboardImage: imgs,
+  }
+}
+
+export async function lostCampusCard(
+  session: HbeuSession,
+  account: string,
+): Promise<{ message: string }> {
+  const json = (await hbeuRaw(session, '/berserker-app/ykt/tsm/lostCard', {
+    method: 'POST',
+    json: { account },
+  })) as {
+    code?: number
+    msg?: string
+    data?: { retcode?: string; errmsg?: string }
+  }
+  const retcode = String(json.data?.retcode ?? '')
+  if (json.code !== 200 || (retcode && retcode !== '0' && retcode !== '60008')) {
+    throw new Error(json.data?.errmsg || json.msg || '校园卡挂失失败')
+  }
+  return { message: json.data?.errmsg || '校园卡已挂失' }
+}
+
+export async function unlostCampusCard(
+  session: HbeuSession,
+  account: string,
+  options?: { encodedPwd?: string; keyboardUuid?: string },
+): Promise<{ message: string }> {
+  const body: Record<string, unknown> = { account }
+  if (options?.encodedPwd && options?.keyboardUuid) {
+    body.pwd = `1$1$${options.encodedPwd}$1$${options.keyboardUuid}`
+    body.pwdType = 1
+  }
+  const json = (await hbeuRaw(session, '/berserker-app/ykt/tsm/unlostCard', {
+    method: 'POST',
+    json: body,
+  })) as {
+    code?: number
+    msg?: string
+    data?: { retcode?: string; errmsg?: string }
+  }
+  const retcode = String(json.data?.retcode ?? '')
+  if (json.code !== 200 || (retcode && retcode !== '0' && retcode !== '60008')) {
+    throw new Error(json.data?.errmsg || json.msg || '校园卡解挂失败，请检查查询密码')
+  }
+  return { message: json.data?.errmsg || '校园卡已解挂' }
+}
+
