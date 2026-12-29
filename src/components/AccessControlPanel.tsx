@@ -2,6 +2,9 @@ import * as Clipboard from 'expo-clipboard'
 import { router } from 'expo-router'
 import {
   Bluetooth,
+  Building2,
+  Check,
+  ChevronRight,
   DoorOpen,
   HelpCircle,
   KeyRound,
@@ -9,6 +12,7 @@ import {
   QrCode,
   RefreshCw,
   ScanLine,
+  Search,
   ShieldCheck,
   Unlock,
 } from 'lucide-react-native'
@@ -31,12 +35,15 @@ import { Sheet } from './ui'
 import {
   clearGudongSession,
   fetchGudongLocks,
+  fetchGudongSchools,
   GUDONG_DEFAULT_SCHOOL_ID,
+  GUDONG_DEFAULT_SCHOOL_NAME,
   loadGudongSession,
   loginGudong,
   openGudongDoor,
   unlockGudongByQrScan,
   type GudongLockItem,
+  type GudongSchoolItem,
   type GudongSession,
   type GudongUnlockKind,
 } from '../services/gudong'
@@ -68,10 +75,59 @@ export function AccessControlPanel() {
   const [peopleId, setPeopleId] = useState('')
   const [peopleName, setPeopleName] = useState('')
   const [openId, setOpenId] = useState('')
-  const [schoolId, setSchoolId] = useState(GUDONG_DEFAULT_SCHOOL_ID)
+  const [selectedSchool, setSelectedSchool] = useState<GudongSchoolItem>({
+    schoolId: GUDONG_DEFAULT_SCHOOL_ID,
+    schoolName: GUDONG_DEFAULT_SCHOOL_NAME,
+  })
+  const [schools, setSchools] = useState<GudongSchoolItem[]>([
+    { schoolId: GUDONG_DEFAULT_SCHOOL_ID, schoolName: GUDONG_DEFAULT_SCHOOL_NAME },
+  ])
+  const [schoolsLoaded, setSchoolsLoaded] = useState(false)
+  const [schoolsLoading, setSchoolsLoading] = useState(false)
+  const [schoolsError, setSchoolsError] = useState<string | null>(null)
+  const [schoolPickerOpen, setSchoolPickerOpen] = useState(false)
+  const [schoolQuery, setSchoolQuery] = useState('')
   const [password, setPassword] = useState('')
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
+
+  const loadSchools = useCallback(async (force = false) => {
+    if (schoolsLoading || (schoolsLoaded && !force)) return
+    setSchoolsLoading(true)
+    setSchoolsError(null)
+    try {
+      const list = await fetchGudongSchools()
+      setSchools(list)
+      setSchoolsLoaded(true)
+      setSelectedSchool((cur) => {
+        const matched = list.find((item) => item.schoolId === cur.schoolId)
+        return matched ?? cur
+      })
+    } catch (e) {
+      setSchoolsError(friendlyError(e, '拉取学校列表失败，请重试'))
+    } finally {
+      setSchoolsLoading(false)
+    }
+  }, [schoolsLoaded, schoolsLoading])
+
+  const filteredSchools = useMemo(() => {
+    const q = schoolQuery.trim().toLowerCase()
+    const base = !q
+      ? schools
+      : schools.filter(
+          (item) =>
+            item.schoolName.toLowerCase().includes(q) ||
+            item.schoolId.toLowerCase().includes(q),
+        )
+    // 将默认学校（常德学院 13039）与当前选中项置顶，方便查找
+    return [...base].sort((a, b) => {
+      if (a.schoolId === selectedSchool.schoolId) return -1
+      if (b.schoolId === selectedSchool.schoolId) return 1
+      if (a.schoolId === GUDONG_DEFAULT_SCHOOL_ID) return -1
+      if (b.schoolId === GUDONG_DEFAULT_SCHOOL_ID) return 1
+      return 0
+    })
+  }, [schoolQuery, schools, selectedSchool.schoolId])
 
   const refreshLocks = useCallback(async (target: GudongSession) => {
     setLocksLoading(true)
@@ -103,15 +159,31 @@ export function AccessControlPanel() {
     setPeopleId((prev) => prev || session?.peopleId || hbeu?.sno || '')
     setPeopleName((prev) => prev || session?.peopleName || hbeu?.name || '')
     setOpenId((prev) => prev || session?.openId || '')
-    setSchoolId((prev) => prev || session?.schoolId || GUDONG_DEFAULT_SCHOOL_ID)
+    if (session?.schoolId) {
+      const found = schools.find((s) => s.schoolId === session.schoolId)
+      setSelectedSchool(
+        found ?? {
+          schoolId: session.schoolId,
+          schoolName:
+            session.schoolId === GUDONG_DEFAULT_SCHOOL_ID
+              ? GUDONG_DEFAULT_SCHOOL_NAME
+              : `学校 ${session.schoolId}`,
+        },
+      )
+    }
     setPassword('')
     setLoginError(null)
     setLoginOpen(true)
+    void loadSchools(false)
   }
 
   const handleLogin = async () => {
     if (!peopleId.trim() || !peopleName.trim() || !password || !openId.trim()) {
       setLoginError('请完整填写学号、姓名、咕咚密码与 openId')
+      return
+    }
+    if (!selectedSchool.schoolId) {
+      setLoginError('请先选择所在学校')
       return
     }
     setLoginLoading(true)
@@ -121,7 +193,7 @@ export function AccessControlPanel() {
         peopleId,
         peopleName,
         openId,
-        schoolId: schoolId.trim() || GUDONG_DEFAULT_SCHOOL_ID,
+        schoolId: selectedSchool.schoolId,
         password,
       })
       setSession(nextSession)
@@ -130,7 +202,7 @@ export function AccessControlPanel() {
       showToast('咕咚登录成功，正在加载门禁列表…')
       await refreshLocks(nextSession)
     } catch (e) {
-      setLoginError(friendlyError(e, '咕咚登录失败，请核对学号、姓名、密码与 openId'))
+      setLoginError(friendlyError(e, '咕咚登录失败，请核对学号、姓名、密码、学校与 openId'))
     } finally {
       setLoginLoading(false)
     }
@@ -254,7 +326,7 @@ export function AccessControlPanel() {
       ]}
     >
       <PaperSectionHeader
-        title="咕咚一键开门（Beta）"
+        title="咕咚一键开门"
         note={session ? '刷新门锁' : '账号登录'}
         onPress={() => (session ? void refreshLocks(session) : openLoginSheet())}
       />
@@ -550,19 +622,22 @@ export function AccessControlPanel() {
               placeholderTextColor={colors.subtle}
               style={styles.input}
             />
-            <Text style={styles.fieldLabel}>学校 ID（常德学院默认 13039）</Text>
-            <TextInput
-              value={schoolId}
-              onChangeText={(t) => {
-                setSchoolId(t)
-                setLoginError(null)
+            <Text style={styles.fieldLabel}>所在学校（点击选择）</Text>
+            <PressableScale
+              onPress={() => {
+                setSchoolQuery('')
+                setSchoolPickerOpen(true)
+                void loadSchools(false)
               }}
-              placeholder={GUDONG_DEFAULT_SCHOOL_ID}
-              placeholderTextColor={colors.subtle}
-              autoCapitalize="none"
-              autoCorrect={false}
-              style={styles.input}
-            />
+              style={styles.schoolSelectBtn}
+            >
+              <Building2 size={15} color={colors.indigo} />
+              <Text style={styles.schoolSelectName} numberOfLines={1}>
+                {selectedSchool.schoolName}
+              </Text>
+              <Text style={styles.schoolSelectCode}>{selectedSchool.schoolId}</Text>
+              <ChevronRight size={15} color={colors.subtle} />
+            </PressableScale>
             <Text style={styles.fieldLabel}>咕咚登录密码（仅存本机 SecureStore）</Text>
             <TextInput
               value={password}
@@ -594,6 +669,82 @@ export function AccessControlPanel() {
             </PressableScale>
           </View>
         </ScrollView>
+      </Sheet>
+
+      <Sheet
+        visible={schoolPickerOpen}
+        onClose={() => setSchoolPickerOpen(false)}
+        title="选择学校"
+        subtitle="数据来自咕咚智能学校列表（前为学校名，后为学校码）"
+      >
+        <View style={styles.schoolSearchBox}>
+          <Search size={15} color={colors.subtle} />
+          <TextInput
+            value={schoolQuery}
+            onChangeText={setSchoolQuery}
+            placeholder="搜索学校名或学校码（如 常德 / 13039）"
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.schoolSearchInput}
+          />
+        </View>
+        {schoolsLoading && schools.length <= 1 ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="small" color={colors.indigo} />
+            <Text style={styles.mutedText}>正在拉取学校列表…</Text>
+          </View>
+        ) : schoolsError && schools.length <= 1 ? (
+          <View style={styles.centerBox}>
+            <Text style={styles.errorText}>{schoolsError}</Text>
+            <PressableScale
+              onPress={() => void loadSchools(true)}
+              style={[styles.outlineBtn, { paddingHorizontal: 18 }]}
+            >
+              <RefreshCw size={14} color={colors.indigo} />
+              <Text style={styles.outlineBtnText}>重试拉取</Text>
+            </PressableScale>
+          </View>
+        ) : (
+          <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+            {filteredSchools.map((item) => {
+              const active = item.schoolId === selectedSchool.schoolId
+              return (
+                <PressableScale
+                  key={item.schoolId}
+                  onPress={() => {
+                    setSelectedSchool(item)
+                    setLoginError(null)
+                    setSchoolPickerOpen(false)
+                  }}
+                  style={[
+                    styles.schoolOptionRow,
+                    active && { backgroundColor: colors.indigoSoft },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.schoolOptionName,
+                      active && { color: colors.indigo },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.schoolName}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.schoolOptionCode,
+                      active && { color: colors.indigo },
+                    ]}
+                  >
+                    {item.schoolId}
+                  </Text>
+                  {active ? <Check size={15} color={colors.indigo} /> : null}
+                </PressableScale>
+              )
+            })}
+          </ScrollView>
+        )}
       </Sheet>
 
       <GudongQrSheet
@@ -899,6 +1050,67 @@ function createStyles(colors: ThemeColors) {
       color: colors.text,
       fontSize: 12.5,
       marginBottom: 4,
+    },
+    schoolSelectBtn: {
+      height: 44,
+      borderRadius: 11,
+      paddingHorizontal: 12,
+      backgroundColor: colors.surfaceAlt,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 4,
+    },
+    schoolSelectName: {
+      flex: 1,
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: colors.text,
+      fontFamily: PAPER_SERIF_FONT,
+    },
+    schoolSelectCode: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.subtle,
+      fontVariant: ['tabular-nums'],
+    },
+    schoolSearchBox: {
+      height: 42,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      backgroundColor: colors.surfaceAlt,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 10,
+    },
+    schoolSearchInput: {
+      flex: 1,
+      fontSize: 13,
+      color: colors.text,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    schoolOptionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: 14,
+      marginBottom: 4,
+    },
+    schoolOptionName: {
+      flex: 1,
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.text,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    schoolOptionCode: {
+      fontSize: 12.5,
+      fontWeight: '600',
+      color: colors.subtle,
+      fontVariant: ['tabular-nums'],
     },
   })
 }

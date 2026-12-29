@@ -13,8 +13,10 @@ export const GUDONG_QR_CODE_LOCK_PATH = '/wxapps/order/qrCodeLock'
 export const GUDONG_BLE_MAC_PATH = '/wxapps/lock/getBluetoothMac'
 export const GUDONG_LOCK_LOG_PATH = '/wxapps/locklog/updateLockLog'
 export const GUDONG_ORDER_HANDLE_PATH = '/wxapps/returnOrder/orderHandle'
+export const GUDONG_SCHOOLS_PATH = '/school/getSchools'
 
 export const GUDONG_DEFAULT_SCHOOL_ID = '13039'
+export const GUDONG_DEFAULT_SCHOOL_NAME = '常德学院'
 
 const GUDONG_SECRET_KEY = 'cyt.gudong.secrets.v1'
 
@@ -628,4 +630,34 @@ export async function reportGudongBleResult(
   }
   return active
 }
+
+export interface GudongSchoolItem {
+  schoolId: string
+  schoolName: string
+}
+
+/** 免 token 拉取咕咚支持的学校列表（GET /school/getSchools） */
+export async function fetchGudongSchools(): Promise<GudongSchoolItem[]> {
+  const res = await getJson(`${GUDONG_API_BASE}${GUDONG_SCHOOLS_PATH}`)
+  if (res.success === false) {
+    throw new Error(res.msg || res.message || '获取学校列表失败')
+  }
+  const rows = Array.isArray(res.data) ? res.data : []
+  const list: GudongSchoolItem[] = []
+  const seen = new Set<string>()
+  for (const raw of rows) {
+    if (!raw || typeof raw !== 'object') continue
+    const obj = raw as Record<string, unknown>
+    const id = pickString(obj, ['schoolId', 'schoolID', 'id'])
+    const name = pickString(obj, ['schoolName', 'name'])
+    if (!id || !name || seen.has(id)) continue
+    seen.add(id)
+    list.push({ schoolId: id, schoolName: name })
+  }
+  if (!list.length) {
+    return [{ schoolId: GUDONG_DEFAULT_SCHOOL_ID, schoolName: GUDONG_DEFAULT_SCHOOL_NAME }]
+  }
+  return list
+}
+
 
