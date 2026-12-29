@@ -1,7 +1,9 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PressableScale } from './PressableScale'
 import {
+  ActivityIndicator,
   BackHandler,
+  Linking,
   Modal,
   ScrollView,
   StyleSheet,
@@ -10,16 +12,27 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from './AppDialog'
-import { Check, ChevronDown, FileText, ShieldAlert, ShieldCheck } from 'lucide-react-native'
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  FileText,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react-native'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
+import { LEGAL_VERSION } from '../constants/legal'
 import {
-  LEGAL_DOCUMENTS,
-  LEGAL_EFFECTIVE_DATE,
-  LEGAL_VERSION,
-  getLegalDocument,
+  LEGAL_DOC_METAS,
+  fetchLegalDocument,
+  getCachedLegalDocument,
+  getLegalDocMeta,
   type LegalDocId,
-} from '../constants/legal'
+  type LegalDocument,
+} from '../services/legal'
 
 export const AGREEMENT_VERSION = LEGAL_VERSION
 export const AGREEMENT_KEY = 'hgt.legal.v1'
@@ -36,12 +49,63 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
   const insets = useSafeAreaInsets()
   const [activeDoc, setActiveDoc] = useState<LegalDocId>('terms')
   const [readDocs, setReadDocs] = useState<LegalDocId[]>([])
+  const [docs, setDocs] = useState<Partial<Record<LegalDocId, LegalDocument>>>(() => {
+    const initial: Partial<Record<LegalDocId, LegalDocument>> = {}
+    for (const m of LEGAL_DOC_METAS) {
+      const cached = getCachedLegalDocument(m.id)
+      if (cached) initial[m.id] = cached
+    }
+    return initial
+  })
+  const [loadingMap, setLoadingMap] = useState<Partial<Record<LegalDocId, boolean>>>({})
+  const [errorMap, setErrorMap] = useState<Partial<Record<LegalDocId, string>>>({})
   const contentHeightRef = useRef(0)
   const viewportHeightRef = useRef(0)
-  const doc = getLegalDocument(activeDoc)
-  const allRead = readDocs.length === LEGAL_DOCUMENTS.length
+
+  const doc = docs[activeDoc] ?? null
+  const activeMeta = getLegalDocMeta(activeDoc)
+  const isLoading = Boolean(loadingMap[activeDoc]) || (!doc && !errorMap[activeDoc])
+  const activeError = errorMap[activeDoc] ?? null
+  const allRead = readDocs.length === LEGAL_DOC_METAS.length
+
+  const loadOne = useCallback(async (id: LegalDocId, forceRefresh = false) => {
+    if (!forceRefresh && getCachedLegalDocument(id)) {
+      const cached = getCachedLegalDocument(id)!
+      setDocs((prev) => ({ ...prev, [id]: cached }))
+      setErrorMap((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      return
+    }
+    setLoadingMap((prev) => ({ ...prev, [id]: true }))
+    setErrorMap((prev) => {
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+    try {
+      const fetched = await fetchLegalDocument(id, { forceRefresh })
+      setDocs((prev) => ({ ...prev, [id]: fetched }))
+    } catch (err) {
+      setErrorMap((prev) => ({
+        ...prev,
+        [id]: err instanceof Error ? err.message : '拉取官网声明失败，请检查网络后重试。',
+      }))
+    } finally {
+      setLoadingMap((prev) => ({ ...prev, [id]: false }))
+    }
+  }, [])
+
+  useEffect(() => {
+    for (const meta of LEGAL_DOC_METAS) {
+      void loadOne(meta.id)
+    }
+  }, [loadOne])
 
   const evaluateBottom = (offsetY: number) => {
+    if (!doc) return
     const contentHeight = contentHeightRef.current
     const viewportHeight = viewportHeightRef.current
     if (contentHeight > 0 && viewportHeight > 0 && contentHeight - offsetY - viewportHeight <= 28) {
@@ -54,6 +118,9 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
     contentHeightRef.current = 0
     viewportHeightRef.current = 0
     setActiveDoc(id)
+    if (!docs[id] && !loadingMap[id]) {
+      void loadOne(id)
+    }
   }
 
   const confirmExit = () => {
@@ -94,8 +161,8 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.title}>用户协议、隐私政策与免责声明</Text>
-            <Text style={styles.subtitle}>
-              版本 v{LEGAL_VERSION} · 生效日期 {LEGAL_EFFECTIVE_DATE} · 首次使用必读
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {doc?.meta || '实时拉取自 huimaotech.com · 首次使用必读'}
             </Text>
           </View>
           <View style={styles.badge}>
@@ -106,12 +173,12 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
         <View style={styles.notice}>
           <ShieldAlert size={15} color={colors.amber} />
           <Text style={styles.noticeText}>
-            本应用为个人非官方工具，请在完整阅读三份文件的全部内容并滑动至每份文件底部后，再决定是否同意。
+            本应用为个人非官方工具，请在完整阅读三份官网声明的全部内容并滑动至每份文件底部后，再决定是否同意。
           </Text>
         </View>
 
         <View style={styles.tabs}>
-          {LEGAL_DOCUMENTS.map((item) => {
+          {LEGAL_DOC_METAS.map((item) => {
             const Icon = DOC_ICONS[item.id]
             const active = item.id === activeDoc
             const read = readDocs.includes(item.id)
@@ -135,42 +202,73 @@ export function AgreementModal({ onAgree }: { onAgree: () => void }) {
         </View>
 
         <View style={styles.scrollWrap}>
-          <ScrollView
-            key={activeDoc}
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator
-            scrollEventThrottle={16}
-            onLayout={(e) => {
-              viewportHeightRef.current = e.nativeEvent.layout.height
-              evaluateBottom(0)
-            }}
-            onContentSizeChange={(_, h) => {
-              contentHeightRef.current = h
-              evaluateBottom(0)
-            }}
-            onScroll={(e) => {
-              evaluateBottom(e.nativeEvent.contentOffset.y)
-            }}
-          >
-            <Text style={styles.docTitle}>{doc.title}</Text>
-            <Text style={styles.preamble}>{doc.intro}</Text>
-            {doc.sections.map((section) => (
-              <View key={section.title} style={styles.section}>
-                <Text style={styles.sectionTitle}>{section.title}</Text>
-                {section.paragraphs.map((paragraph, index) => (
-                  <Text key={index} style={styles.paragraph}>
-                    {paragraph}
-                  </Text>
-                ))}
-              </View>
-            ))}
-            <View style={styles.endMark}>
-              <View style={styles.endLine} />
-              <Text style={styles.endText}>— {doc.label}正文结束 —</Text>
-              <View style={styles.endLine} />
+          {isLoading ? (
+            <View style={styles.stateBox}>
+              <ActivityIndicator size="small" color={colors.indigo} />
+              <Text style={styles.stateTitle}>正在从官网加载《{activeMeta.label}》…</Text>
+              <Text style={styles.stateSub}>{activeMeta.url.replace(/^https?:\/\//, '')}</Text>
             </View>
-          </ScrollView>
+          ) : activeError || !doc ? (
+            <View style={styles.stateBox}>
+              <AlertTriangle size={24} color={colors.amber} />
+              <Text style={styles.stateTitle}>拉取官网声明失败</Text>
+              <Text style={styles.stateSub}>{activeError || '请检查网络连接后重试。'}</Text>
+              <View style={styles.stateActions}>
+                <PressableScale
+                  onPress={() => void loadOne(activeDoc, true)}
+                  style={styles.retryBtn}
+                >
+                  <RefreshCw size={14} color={colors.onAccent} />
+                  <Text style={styles.retryBtnText}>重新加载</Text>
+                </PressableScale>
+                <PressableScale
+                  onPress={() => void Linking.openURL(activeMeta.url)}
+                  style={styles.linkBtn}
+                >
+                  <ExternalLink size={14} color={colors.indigo} />
+                  <Text style={styles.linkBtnText}>官网查看</Text>
+                </PressableScale>
+              </View>
+            </View>
+          ) : (
+            <ScrollView
+              key={activeDoc}
+              style={styles.scroll}
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator
+              scrollEventThrottle={16}
+              onLayout={(e) => {
+                viewportHeightRef.current = e.nativeEvent.layout.height
+                evaluateBottom(0)
+              }}
+              onContentSizeChange={(_, h) => {
+                contentHeightRef.current = h
+                evaluateBottom(0)
+              }}
+              onScroll={(e) => {
+                evaluateBottom(e.nativeEvent.contentOffset.y)
+              }}
+            >
+              <Text style={styles.docTitle}>{doc.title}</Text>
+              {doc.meta ? <Text style={styles.docMeta}>{doc.meta}</Text> : null}
+              {doc.intro ? <Text style={styles.preamble}>{doc.intro}</Text> : null}
+              {doc.sections.map((section, sIdx) => (
+                <View key={`${sIdx}-${section.title}`} style={styles.section}>
+                  {section.title ? <Text style={styles.sectionTitle}>{section.title}</Text> : null}
+                  {section.paragraphs.map((paragraph, pIdx) => (
+                    <Text key={pIdx} style={styles.paragraph}>
+                      {paragraph}
+                    </Text>
+                  ))}
+                </View>
+              ))}
+              <View style={styles.endMark}>
+                <View style={styles.endLine} />
+                <Text style={styles.endText}>— {doc.label}正文结束 —</Text>
+                <View style={styles.endLine} />
+              </View>
+            </ScrollView>
+          )}
         </View>
 
         <View style={styles.footer}>
@@ -275,6 +373,50 @@ function createStyles(colors: ThemeColors) {
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.line,
     },
+    stateBox: {
+      flex: 1,
+      paddingHorizontal: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+    },
+    stateTitle: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    stateSub: {
+      color: colors.muted,
+      fontSize: 11.5,
+      lineHeight: 18,
+      textAlign: 'center',
+    },
+    stateActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 6,
+    },
+    retryBtn: {
+      height: 38,
+      paddingHorizontal: 16,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.indigo,
+    },
+    retryBtnText: { color: colors.onAccent, fontSize: 12, fontWeight: '700' },
+    linkBtn: {
+      height: 38,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.indigoSoft,
+    },
+    linkBtnText: { color: colors.indigo, fontSize: 12, fontWeight: '700' },
     scroll: { flex: 1 },
     scrollContent: { paddingHorizontal: 15, paddingVertical: 14 },
     docTitle: {
@@ -282,7 +424,12 @@ function createStyles(colors: ThemeColors) {
       fontSize: 15,
       fontFamily: 'sans-serif',
       fontWeight: '800',
-      marginBottom: 8,
+      marginBottom: 4,
+    },
+    docMeta: {
+      color: colors.subtle,
+      fontSize: 10.5,
+      marginBottom: 10,
     },
     preamble: {
       color: colors.text,
