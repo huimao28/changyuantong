@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "com.changyuantong.campus",
+      "package": "com.huinaotech.Changyuantong",
       "versionCode": 1,
       "permissions": [
         "android.permission.INTERNET",

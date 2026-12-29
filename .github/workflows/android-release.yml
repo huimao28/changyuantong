@@ -1,0 +1,139 @@
+name: Android Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      architectures:
+        description: 'Android ABI architectures'
+        required: false
+        default: 'arm64-v8a,armeabi-v7a'
+        type: choice
+        options:
+          - 'arm64-v8a,armeabi-v7a'
+          - 'arm64-v8a'
+          - 'armeabi-v7a,arm64-v8a,x86,x86_64'
+      create_release:
+        description: 'Publish signed APK to GitHub Releases'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build & Sign Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: TypeScript & ESLint check
+        run: |
+          npx tsc --noEmit
+          npm run lint
+
+      - name: Expo Prebuild (Android)
+        env:
+          CI: '1'
+          EXPO_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build Android Release APK
+        env:
+          EXPO_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+          NODE_OPTIONS: '--max-old-space-size=6144'
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: ${{ inputs.architectures || 'arm64-v8a,armeabi-v7a' }}
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Decode Keystore & Sign Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD}" ]; then
+            echo "::error::Missing ANDROID_KEYSTORE_BASE64 or ANDROID_KEYSTORE_PASSWORD secret"
+            exit 1
+          fi
+          mkdir -p credentials
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > credentials/changyuantong-release.jks
+          chmod 600 credentials/changyuantong-release.jks
+          {
+            printf 'storeFile=changyuantong-release.jks\n'
+            printf 'keyAlias=%s\n' "${ANDROID_KEY_ALIAS:-changyuantong}"
+            printf 'storePassword=%s\n' "${ANDROID_KEYSTORE_PASSWORD}"
+            printf 'keyPassword=%s\n' "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+          } > credentials/keystore.properties
+          chmod 600 credentials/keystore.properties
+          node scripts/sign-release.mjs
+          VERSION_NAME=$(node -p "require('./app.json').expo.version")
+          VERSION_CODE=$(node -p "require('./app.json').expo.android.versionCode")
+          echo "VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "APK_PATH=builds/changyuantong-${VERSION_NAME}.apk" >> "$GITHUB_ENV"
+          sha256sum "builds/changyuantong-${VERSION_NAME}.apk" > "builds/changyuantong-${VERSION_NAME}.apk.sha256"
+
+      - name: Clean signing credentials
+        if: always()
+        run: rm -rf credentials
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: changyuantong-android-${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
+          path: |
+            ${{ env.APK_PATH }}
+            ${{ env.APK_PATH }}.sha256
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
+            TAG_NAME="v${VERSION_NAME}"
+          fi
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" --clobber
+          else
+            gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
+              --title "常院通 ${TAG_NAME}" \
+              --notes "常院通（常德学院）Android 正式版签名安装包（versionName: ${VERSION_NAME}, versionCode: ${VERSION_CODE}）。"
+          fi

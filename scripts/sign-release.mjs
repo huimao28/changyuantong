@@ -8,7 +8,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const appJson = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'))
 const versionName = appJson.expo.version
 const versionCode = appJson.expo.android.versionCode
-const input = join(root, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+const releaseDir = join(root, 'android', 'app', 'build', 'outputs', 'apk', 'release')
+const input = existsSync(join(releaseDir, 'app-release.apk'))
+  ? join(releaseDir, 'app-release.apk')
+  : join(releaseDir, 'app-release-unsigned.apk')
 const builds = join(root, 'builds')
 const aligned = join(builds, '.changyuantong-aligned.apk')
 const output = join(builds, `changyuantong-${versionName}.apk`)
