@@ -1,75 +1,166 @@
+import { useMemo, useState } from 'react'
 import * as Clipboard from 'expo-clipboard'
+import { LinearGradient } from 'expo-linear-gradient'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
-  Bot,
-  CheckCircle2,
+  AlertTriangle,
+  BookOpen,
+  Check,
   ChevronLeft,
   Copy,
+  HelpCircle,
   KeyRound,
-  Laptop,
+  Lightbulb,
+  Monitor,
   ShieldCheck,
-  Sparkles,
+  Smartphone,
 } from 'lucide-react-native'
-import { useMemo } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { GlassSurface } from '../components/PaperUI'
+import { appAlert } from '../components/AppDialog'
 import { PressableScale } from '../components/PressableScale'
-import { showToast } from '../components/Toast'
+import { GUDONG_WECHAT_SHORT_LINK } from '../config'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
-import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 
-const AI_CAPTURE_PROMPT = `我完全不懂抓包、代理、证书和代码，请你直接在我电脑上帮我自动完成抓取微信小程序「咕咚智能」openid 的全部操作。
+export const GUDONG_AI_PROMPT = `请帮我获取「咕咚智能」微信小程序的 openId（用于常院通门禁登录）。我在电脑上已经登录电脑微信，并在电脑微信里打开过「咕咚智能」小程序。
 
-【操作原则（非常重要）】
-- 凡是你能在我电脑上直接执行的事（检测/安装工具、启动抓包或代理、过滤请求、解析提取 openid、结束后关闭并恢复系统代理），全部由你直接动手执行，不要让我去点复杂的专业界面或自己翻抓包日志。
-- 只有在必须由我本人动手时（例如：确认电脑已登录微信、点系统弹出的「允许/信任」按钮、在电脑微信里打开小程序），才停下来用一句大白话告诉我做什么，等我回复「好了」再继续。
-- 如果你当前只是纯网页聊天 AI、没有操作我电脑的权限，再改为每次只教我做一件事。
+请务必在本地工作模式（已打开本地工作区/文件夹，可以执行本机命令）下完成；如果你当前是普通对话模式或无法执行本机命令，请先提醒我切换到本地工作模式，不要只给出文字步骤。
 
-【严格安全规则】
-- 全程只允许监听、筛选和读取域名 wxhttps.cootoo.com 的请求，绝对不要查看、记录、保存或输出任何其他网站、聊天或隐私数据。
+请按下面步骤操作：
+1. 检查本机是否安装 Python 和 mitmproxy；如果没有，请帮我安装（pip 可使用阿里云镜像 https://mirrors.aliyun.com/pypi/simple/ ，加 --trusted-host mirrors.aliyun.com）。
+2. 在本机启动 mitmproxy（监听 127.0.0.1:8080），并临时把 Windows 系统代理设置为 127.0.0.1:8080（macOS 请设置对应网络服务的 HTTP/HTTPS 代理）；如果需要安装或信任 mitmproxy 的 CA 证书，请引导我点“是/安装”。
+3. 设置好后告诉我“已开始监听，请在电脑微信里打开咕咚智能小程序并注销重新进入登录页”。
+4. 我会在电脑微信里打开「咕咚智能」小程序，如果已登录会先点「退出/注销登录」回到登录页。请只查看 wxhttps.cootoo.com 的请求，找到路径包含 getAppletOpenID 的请求响应，从响应 JSON 里提取 openid 字段的值。
+5. 把找到的 openid 完整发给我（放在代码块里，只要纯字符串，不要带引号和空格）。
+6. 拿到后请立即：恢复系统代理为原来的设置、关闭 mitmproxy、删除临时安装的 CA 证书，并明确告诉我“已恢复代理”。
 
-【请你按以下流程直接帮我完成】
-1. 确认前提：先提醒我在电脑上打开并登录「电脑版微信」（等我确认已登录）。
-2. 自动准备抓包环境：检查我电脑上已有的抓包工具（优先 Reqable，或你可直接调用的 mitmproxy / 本机代理工具）；若未安装则直接帮我安装并配置好系统根证书信任（遇到系统授权弹窗再提示我点「允许」）。
-3. 自动开启抓包并限定域名：由你直接开启系统代理 / 抓包，只监控 wxhttps.cootoo.com。
-4. 通知我触发小程序：一切就绪后告诉我「好了，请在电脑微信里打开『咕咚智能』小程序；如果已经自动登录，点『我的 → 退出/注销登录』退回到登录页」。
-5. 自动提取 openid：我操作完后，你直接读取捕获结果，找到路径包含 getAppletOpenID 的请求响应，自动提取 JSON 中的 openid 纯字符串（去掉引号和前后空格）。
-6. 自动恢复网络并交付：拿到 openid 后，立刻由你关闭抓包并恢复电脑正常系统代理（并验证网页能正常联网，避免断网），最后把那串 openid 单独放一行发给我，提醒我通过微信「文件传输助手」发到手机粘贴进常院通。`
+安全要求：只在本地处理，不要上传到任何地方，也不要在公开页面输出我的请求内容；除了 openid 之外，不要展示我的其他 Cookie、账号信息或聊天数据。`
 
-const PREP_ITEMS = [
-  '一台 Windows 或 macOS 电脑（手机无需配置代理，全在电脑上操作）',
-  '在电脑上提前打开并登录「电脑版微信」',
-  '免费工具 Reqable（reqable.com），也可直接把下方提示词发给电脑 AI 助手带你安装',
+interface GuideStep {
+  no: number
+  title: string
+  lead?: string
+  details: string[]
+  tip?: string
+  copySnippet?: {
+    label: string
+    value: string
+    toastTitle: string
+    toastBody: string
+  }
+}
+
+const STEPS: GuideStep[] = [
+  {
+    no: 1,
+    title: '在电脑上登录微信，打开「咕咚智能」小程序',
+    lead: '先准备一台电脑，打开并登录电脑微信。',
+    details: [
+      '复制下方「咕咚智能」小程序短链发到电脑微信「文件传输助手」直接点开，或在电脑微信里搜索「咕咚智能」打开小程序。',
+      '确认小程序能正常打开即可，把这个窗口留在桌面，先不要关闭。',
+    ],
+    tip: '全程只需要电脑微信保持登录，不用在手机上配置代理。',
+    copySnippet: {
+      label: '咕咚智能小程序短链（发到电脑微信文件传输助手点开）',
+      value: GUDONG_WECHAT_SHORT_LINK,
+      toastTitle: '已复制咕咚智能小程序短链',
+      toastBody: '发到电脑微信「文件传输助手」并点击即可打开「咕咚智能」小程序。',
+    },
+  },
+  {
+    no: 2,
+    title: '在手机上复制「给 AI 的指令」',
+    lead: '在当前页面顶部或底部点一下「复制给 AI 的指令」。',
+    details: [
+      '点击「复制给 AI 的指令」，提示已复制后，通过微信「文件传输助手」把整段指令发到电脑（或在电脑上直接输入）。',
+      '指令里已经写好了 Python / mitmproxy 自动安装、监听、提取 openid 与结束后恢复代理的全部步骤和安全要求，不需要自己改字。',
+    ],
+  },
+  {
+    no: 3,
+    title: '在电脑上打开 AI 助手，进入「本地工作模式」',
+    lead: '推荐 Qoder 桌面版 / Cursor / Antigravity 等支持本机命令的 AI；必须使用本地工作模式，不要用普通「对话」。',
+    details: [
+      '在电脑上打开能执行本地命令的 AI 助手，选择「打开本地文件夹 / 工作区」，进入「本地工作模式」；不要点进普通网页聊天或纯对话入口。',
+      '在本地工作模式的输入框里粘贴刚才复制的指令（Ctrl + V），确认开头是“请帮我获取「咕咚智能」微信小程序的 openId…”，然后点发送。',
+      '发送后 AI 会自动检查电脑环境并开始操作，耐心等待，不要关闭 AI 窗口。',
+    ],
+    tip: '必须使用本地工作模式 / 工作区：普通对话模式不能执行本机命令，也无法安装 mitmproxy 或设置系统代理。',
+  },
+  {
+    no: 4,
+    title: '按 AI 提示允许安装和信任证书',
+    lead: 'AI 可能会自动安装 Python、mitmproxy，或弹出证书/权限确认。',
+    details: [
+      '系统弹窗一律点「是」「允许」「安装」；如果 AI 询问“是否允许执行命令”，同样选「允许」或「同意」。',
+      '安装过程可能需要 1～2 分钟，耐心等待，不要中途关闭窗口。',
+      '当 AI 回复“已开始监听，请在电脑微信里打开咕咚智能小程序并注销重新进入登录页”时，进入下一步。',
+    ],
+    tip: '所有操作只在你的电脑本地完成，拿到 openId 后会立刻恢复代理并删除临时证书。',
+  },
+  {
+    no: 5,
+    title: '在电脑微信的「咕咚智能」里注销并回到登录页',
+    lead: '让小程序重新请求一次 getAppletOpenID 接口，AI 才能抓到 openId。',
+    details: [
+      '切回电脑微信里的「咕咚智能」小程序；如果已经自动登录了，点进「我的 → 退出登录 / 注销登录」，退回到登录页面。',
+      '如果原本就在登录页面，可以关闭小程序窗口再重新打开一次。',
+      '不需要在小程序里重新输密码登录；AI 会自动从 wxhttps.cootoo.com 的 getAppletOpenID 响应里提取 openid 并回复你。',
+    ],
+  },
+  {
+    no: 6,
+    title: '从 AI 的回复里复制 openId',
+    lead: 'AI 会在深色代码块里发给你一串不含空格的字符，这就是你的专属 openId。',
+    details: [
+      '点代码块右上角的复制按钮，或鼠标选中整段字符串按 Ctrl + C 复制。',
+      '确认复制的是完整的一整行纯字符串，没有引号、空格或换行。',
+    ],
+    tip: 'openId 对「你的微信号 + 咕咚智能小程序」永久固定，只需抓取这一次。请勿把 openId 发给他人。',
+  },
+  {
+    no: 7,
+    title: '把 openId 发到手机并粘贴登录',
+    lead: '把 openId 粘贴进常院通，加密保存在本机永久复用。',
+    details: [
+      '在电脑微信里打开「文件传输助手」，把刚复制的 openId 粘贴进去并发送；在手机微信长按这条消息点「复制」。',
+      '回到常院通「生活 → 门禁 → 登录咕咚账号」，点 openId 输入框旁的粘贴按钮填入。',
+      '学校已默认选中「常德学院（13039）」，填好学号、姓名与密码后点击登录即可使用动态码、扫码、远程与蓝牙开门。',
+    ],
+  },
+  {
+    no: 8,
+    title: '确认 AI 已恢复电脑代理并清理证书',
+    lead: '抓包用的代理和证书只是临时的，用完务必确认已恢复。',
+    details: [
+      '查看电脑上 AI 助手是否已回复“已恢复代理”；如果还没恢复，发送一句：“openId 已拿到，请帮我恢复系统代理、关闭 mitmproxy，并删除临时证书。”',
+      '如果电脑突然打不开网页：先给 AI 发“请恢复代理”；或者打开 Windows 设置 → 网络和 Internet → 代理，关闭「使用代理服务器」。',
+    ],
+  },
 ]
 
-const STEPS = [
+const FAQS = [
   {
-    num: '1',
-    title: '在电脑上登录微信（必备）',
-    body: '先在 Windows / macOS 电脑上打开并登录「电脑版微信」。后续小程序直接在电脑微信里打开，不需要给手机配代理。',
+    q: 'AI 说电脑上没有 Python / mitmproxy，安装失败怎么办？',
+    a: '把 AI 的报错原文直接发给它让它重试；也可以提醒它使用阿里云 pip 镜像（https://mirrors.aliyun.com/pypi/simple/）。确认电脑网络正常后再试一次。',
   },
   {
-    num: '2',
-    title: '安装 Reqable 并开启系统代理',
-    body: '打开 reqable.com 下载安装 Reqable。首次打开按提示点击「安装根证书 → 信任证书」，然后点亮界面上的「系统代理 / 开始抓包」开关。',
+    q: '打开了「咕咚智能」小程序，但 AI 说没抓到 getAppletOpenID？',
+    a: '请确认操作是在 AI 回复“已开始监听”之后进行的，并且如果小程序已经自动登录，一定要点「退出/注销登录」退回到登录页（或关闭小程序重开），才会重新请求 getAppletOpenID。',
   },
   {
-    num: '3',
-    title: '在电脑微信打开「咕咚智能」并退出重进登录页',
-    body: '在电脑微信里搜索并打开「咕咚智能」小程序；如果已经自动登录，先点「我的 → 退出/注销登录」退回到登录页面，让它重新请求一次 openId。',
+    q: 'AI 只有普通「对话」，找不到本地工作模式怎么办？',
+    a: '普通对话模式无法执行本机命令，也不能安装 mitmproxy 或修改系统代理。请使用支持本地执行的 AI 助手（推荐 Qoder 桌面版、Cursor、Antigravity 等），打开本地文件夹/工作区后再发送指令。',
   },
   {
-    num: '4',
-    title: '筛选 wxhttps.cootoo.com 复制 openid',
-    body: '回到 Reqable，在顶部搜索框输入 wxhttps.cootoo.com，点开路径包含 getAppletOpenID 的记录，在「响应（Response）」里找到 openid 后面引号里的那串字符并复制。',
+    q: 'openId 会过期吗？以后每次都要抓吗？',
+    a: '不会过期。openId 对「你的微信号 + 咕咚智能小程序」是永久固定的，粘贴进常院通后会加密保存在本机 SecureStore，以后自动续期登录都不再需要重新抓包。',
   },
   {
-    num: '5',
-    title: '关闭 Reqable 代理，发到手机粘贴登录',
-    body: '务必关闭 Reqable 的系统代理（或直接退出 Reqable）恢复正常上网。把复制的 openid 通过微信「文件传输助手」发到手机，粘贴回常院通门禁登录页即可永久复用。',
+    q: '这样做安全吗？会不会泄露我的微信聊天记录？',
+    a: '全程只在你自己的电脑本地完成，指令中要求 AI 只查看 wxhttps.cootoo.com 的请求，不展示其他 Cookie 或聊天内容；拿到 openId 后立即恢复代理、关闭 mitmproxy 并删除临时证书。',
   },
 ]
 
@@ -77,204 +168,395 @@ export default function GudongOpenIdGuideScreen() {
   const { colors, mode } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const [copied, setCopied] = useState(false)
+  const [copiedShortLink, setCopiedShortLink] = useState(false)
+  const [showPromptPreview, setShowPromptPreview] = useState(false)
 
   const copyPrompt = async () => {
-    await Clipboard.setStringAsync(AI_CAPTURE_PROMPT)
-    showToast('已复制傻瓜式 AI 抓包指令，直接粘贴发给电脑 AI 助手即可')
+    try {
+      await Clipboard.setStringAsync(GUDONG_AI_PROMPT)
+      setCopied(true)
+      appAlert(
+        '已复制给 AI 的指令',
+        '现在打开电脑上的 AI 助手（如 Qoder 桌面版），进入「本地工作模式 / 工作区」，粘贴并发送；不要使用普通对话模式。',
+        [{ text: '知道了' }],
+      )
+    } catch {
+      appAlert('复制失败', '请稍后重试复制。')
+    }
+  }
+
+  const copySnippet = async (
+    value: string,
+    toastTitle: string,
+    toastBody: string,
+  ) => {
+    try {
+      await Clipboard.setStringAsync(value)
+      setCopiedShortLink(true)
+      appAlert(toastTitle, toastBody, [{ text: '知道了' }])
+    } catch {
+      appAlert('复制失败', '请长按上方文本手动复制。')
+    }
+  }
+
+  const goBackToAccess = () => {
+    if (router.canGoBack()) {
+      router.back()
+      return
+    }
+    router.replace({ pathname: '/(tabs)/life', params: { segment: 'access' } })
   }
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 6 }]}>
-      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
-      <View style={styles.header}>
-        <PressableScale onPress={() => router.back()} style={styles.backBtn}>
-          <ChevronLeft size={20} color={colors.text} />
-        </PressableScale>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>获取咕咚 openId 引导</Text>
-          <Text style={styles.subtitle}>电脑登录微信抓取一次，本机加密永久复用</Text>
-        </View>
-      </View>
-
+    <View style={styles.root}>
+      <StatusBar style="light" />
       <ScrollView
+        contentContainerStyle={{ paddingBottom: insets.bottom + 112 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scroll,
-          { paddingBottom: Math.max(insets.bottom, 16) + 28 },
-        ]}
       >
-        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-          <View style={styles.rowHeader}>
-            <View style={[styles.iconBox, { backgroundColor: colors.skySoft }]}>
-              <Laptop size={19} color={colors.sky} />
+        <LinearGradient
+          colors={
+            mode === 'dark'
+              ? ['#7f1d1d', '#991b1b', '#9c252b']
+              : ['#9c252b', '#b91c1c', '#dc2626']
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.hero, { paddingTop: insets.top + 8 }]}
+        >
+          <View style={styles.heroTop}>
+            <PressableScale onPress={goBackToAccess} style={styles.backBtn} hitSlop={8}>
+              <ChevronLeft size={20} color="#fff" />
+            </PressableScale>
+            <Text style={styles.heroTopTitle}>小白图文教程</Text>
+            <View style={{ width: 34 }} />
+          </View>
+          <View style={styles.heroBadge}>
+            <BookOpen size={15} color="#fff" />
+            <Text style={styles.heroBadgeText}>咕咚智能门禁 · 获取 openId</Text>
+          </View>
+          <Text style={styles.heroTitle}>
+            用电脑微信 + AI 助手{'\n'}一步步拿到咕咚 openId
+          </Text>
+          <Text style={styles.heroSub}>
+            跟着下面 8 步操作，大约 3 分钟；AI 在本机自动完成抓包、提取与恢复代理。
+          </Text>
+          <View style={styles.heroPills}>
+            <View style={styles.heroPill}>
+              <Text style={styles.heroPillText}>8 步 · 约 3 分钟</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>开始前先准备这 3 样</Text>
-              <Text style={styles.cardSub}>全程在电脑操作，零基础也能 2 分钟搞定</Text>
+            <View style={styles.heroPill}>
+              <Text style={styles.heroPillText}>抓一次永久复用</Text>
+            </View>
+            <View style={styles.heroPill}>
+              <Text style={styles.heroPillText}>仅加密存在本机</Text>
             </View>
           </View>
-          <View style={styles.prepList}>
-            {PREP_ITEMS.map((item) => (
-              <View key={item} style={styles.prepRow}>
-                <CheckCircle2 size={14} color={colors.green} style={{ marginTop: 2 }} />
-                <Text style={styles.prepText}>{item}</Text>
+        </LinearGradient>
+
+        <View style={styles.body}>
+          <View style={styles.prepareCard}>
+            <Text style={styles.cardTitle}>开始前准备</Text>
+            <View style={styles.prepareRow}>
+              <View style={[styles.prepareIcon, { backgroundColor: colors.indigoSoft }]}>
+                <Monitor size={16} color={colors.indigo} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.prepareLabel}>一台电脑</Text>
+                <Text style={styles.prepareText}>
+                  已登录电脑微信，用来打开「咕咚智能」小程序。
+                </Text>
+              </View>
+            </View>
+            <View style={styles.prepareRow}>
+              <View style={[styles.prepareIcon, { backgroundColor: colors.skySoft }]}>
+                <BookOpen size={16} color={colors.sky} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.prepareLabel}>电脑上的 AI 助手</Text>
+                <Text style={styles.prepareText}>
+                  推荐 Qoder 桌面版等支持本地命令的 AI，并切换到「本地工作模式 / 工作区」，不要用普通对话。
+                </Text>
+              </View>
+            </View>
+            <View style={styles.prepareRow}>
+              <View style={[styles.prepareIcon, { backgroundColor: colors.greenSoft }]}>
+                <Smartphone size={16} color={colors.green} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.prepareLabel}>手机上的常院通</Text>
+                <Text style={styles.prepareText}>
+                  用来复制指令、粘贴 openId 并完成门禁登录。
+                </Text>
+              </View>
+            </View>
+            <View style={styles.safetyNote}>
+              <ShieldCheck size={15} color={colors.green} />
+              <Text style={styles.safetyNoteText}>
+                全程只在你自己的电脑本地处理；拿到 openId 后 AI 会恢复系统代理、关闭 mitmproxy 并删除临时证书，openId 仅保存在本机 SecureStore。
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.modeNote}>
+            <AlertTriangle size={16} color={colors.red} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modeNoteTitle}>
+                必须使用 AI 的「本地工作模式」，不要使用普通「对话」
+              </Text>
+              <Text style={styles.modeNoteText}>
+                普通对话模式无法执行你电脑上的本地命令，不能安装 mitmproxy 或修改系统代理。请使用支持本地工作区的 AI 助手（如 Qoder 桌面版），打开本地文件夹后发送指令。
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.quickCard}>
+            <Text style={styles.quickTitle}>先复制给 AI 的完整指令</Text>
+            <Text style={styles.quickText}>
+              点一下按钮把完整指令复制到剪贴板；第 3 步在电脑 AI 的「本地工作模式 / 工作区」输入框里粘贴（Ctrl + V）并发送，AI 会自动帮你操作。
+            </Text>
+            <PressableScale
+              onPress={() => void copyPrompt()}
+              style={[styles.quickBtn, copied && styles.quickBtnDone]}
+            >
+              {copied ? <Check size={16} color="#fff" /> : <Copy size={16} color="#fff" />}
+              <Text style={styles.quickBtnText}>
+                {copied ? '已复制，去电脑上粘贴给 AI' : '复制给 AI 的指令'}
+              </Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() => setShowPromptPreview((v) => !v)}
+              style={styles.previewToggle}
+            >
+              <Text style={styles.previewToggleText}>
+                {showPromptPreview ? '收起指令全文 ▲' : '查看指令全文 ▼'}
+              </Text>
+            </PressableScale>
+            {showPromptPreview ? (
+              <View style={styles.promptBox}>
+                <Text style={styles.promptText} selectable>
+                  {GUDONG_AI_PROMPT}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.stepsHead}>
+            <Text style={styles.stepsHeadTitle}>操作步骤（共 {STEPS.length} 步）</Text>
+            <Text style={styles.stepsHeadSub}>AI 需用本地工作模式</Text>
+          </View>
+
+          {STEPS.map((step) => (
+            <View key={step.no} style={styles.stepCard}>
+              <View style={styles.stepHead}>
+                <View style={styles.stepNo}>
+                  <Text style={styles.stepNoText}>{step.no}</Text>
+                </View>
+                <Text style={styles.stepTitle}>{step.title}</Text>
+              </View>
+              {step.lead ? <Text style={styles.stepLead}>{step.lead}</Text> : null}
+              <View style={styles.detailList}>
+                {step.details.map((line, index) => (
+                  <View key={index} style={styles.detailRow}>
+                    <View style={styles.detailDot} />
+                    <Text style={styles.detailText}>{line}</Text>
+                  </View>
+                ))}
+              </View>
+              {step.tip ? (
+                <View style={styles.stepTip}>
+                  <Lightbulb size={14} color={colors.amber} />
+                  <Text style={styles.stepTipText}>{step.tip}</Text>
+                </View>
+              ) : null}
+              {step.copySnippet ? (
+                <View style={styles.urlCard}>
+                  <Text style={styles.urlLabel}>{step.copySnippet.label}</Text>
+                  <Text style={styles.urlText} selectable>
+                    {step.copySnippet.value}
+                  </Text>
+                  <PressableScale
+                    onPress={() =>
+                      void copySnippet(
+                        step.copySnippet!.value,
+                        step.copySnippet!.toastTitle,
+                        step.copySnippet!.toastBody,
+                      )
+                    }
+                    style={[styles.urlCopyBtn, copiedShortLink && styles.quickBtnDone]}
+                  >
+                    {copiedShortLink ? (
+                      <Check size={14} color="#fff" />
+                    ) : (
+                      <Copy size={14} color="#fff" />
+                    )}
+                    <Text style={styles.urlCopyText}>
+                      {copiedShortLink ? '已复制短链' : '复制小程序短链'}
+                    </Text>
+                  </PressableScale>
+                </View>
+              ) : null}
+            </View>
+          ))}
+
+          <View style={styles.faqCard}>
+            <View style={styles.faqHead}>
+              <HelpCircle size={17} color={colors.indigo} />
+              <Text style={styles.cardTitle}>常见问题</Text>
+            </View>
+            {FAQS.map((item, index) => (
+              <View
+                key={item.q}
+                style={[styles.faqItem, index === FAQS.length - 1 && { marginBottom: 0 }]}
+              >
+                <Text style={styles.faqQ}>问：{item.q}</Text>
+                <Text style={styles.faqA}>答：{item.a}</Text>
               </View>
             ))}
           </View>
-        </GlassSurface>
 
-        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-          <View style={styles.rowHeader}>
-            <View style={[styles.iconBox, { backgroundColor: colors.greenSoft }]}>
-              <Bot size={19} color={colors.green} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>最省心：复制指令发给电脑 AI 助手</Text>
-              <Text style={styles.cardSub}>小白专用 · 一步步带操作 · 自动提醒关闭代理</Text>
-            </View>
-          </View>
-          <Text style={styles.bodyText}>
-            不懂抓包没关系！点击下方按钮复制指令，直接粘贴发给电脑上的 AI 助手（如豆包/ChatGPT/Claude/Cursor/Antigravity 等），AI 会用大白话一步步带你完成。
-          </Text>
-          <View style={styles.promptBox}>
-            <Text style={styles.promptText}>{AI_CAPTURE_PROMPT}</Text>
-          </View>
-          <PressableScale onPress={() => void copyPrompt()} style={styles.primaryBtn}>
-            <Copy size={15} color={colors.onAccent} />
-            <Text style={styles.primaryBtnText}>一键复制傻瓜式 AI 抓包指令</Text>
-          </PressableScale>
-        </GlassSurface>
-
-        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-          <View style={styles.rowHeader}>
-            <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
-              <Sparkles size={19} color={colors.indigo} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>手动操作步骤（保姆级）</Text>
-              <Text style={styles.cardSub}>Windows / macOS 通用 · 全程在电脑微信内完成</Text>
-            </View>
-          </View>
-          <View style={styles.stepList}>
-            {STEPS.map((s) => (
-              <View key={s.num} style={styles.stepRow}>
-                <View style={styles.stepBadge}>
-                  <Text style={styles.stepNum}>{s.num}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.stepTitle}>{s.title}</Text>
-                  <Text style={styles.stepBody}>{s.body}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </GlassSurface>
-
-        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-          <View style={styles.rowHeader}>
-            <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
-              <KeyRound size={19} color={colors.indigo} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>为什么要填 openId？</Text>
-              <Text style={styles.cardSub}>常德学院学校码 13039 已默认选好</Text>
-            </View>
-          </View>
-          <Text style={styles.bodyText}>
-            咕咚后端登录接口强制校验微信用户的 openId，仅凭学号密码无法单独登录。好消息是 openId 对「你的微信号 + 咕咚智能小程序」永久固定，抓一次粘贴进常院通后就会加密保存在本机，以后登录、续期、动态码/扫码/远程/蓝牙开门都不必再抓。
-          </Text>
-        </GlassSurface>
-
-        <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-          <View style={styles.tipRow}>
-            <ShieldCheck size={16} color={colors.amber} />
-            <Text style={styles.tipText}>
-              安全提示：抓到的 openId、密码与登录 token 仅保存在你手机本地的硬件级加密存储（SecureStore）中，请勿把 openId 或抓包文件发给他人。
+          <View style={styles.warnCard}>
+            <AlertTriangle size={15} color={colors.amber} />
+            <Text style={styles.warnText}>
+              openId 与密码均仅保存在手机本地加密存储（SecureStore）中。请勿把 openId 发给陌生人或粘贴到公开群聊，也不要使用在线“代抓”服务。
             </Text>
           </View>
-        </GlassSurface>
+        </View>
       </ScrollView>
+
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 10) + 8 }]}>
+        <PressableScale onPress={() => void copyPrompt()} style={styles.bottomCopy}>
+          {copied ? (
+            <Check size={15} color={colors.indigo} />
+          ) : (
+            <Copy size={15} color={colors.indigo} />
+          )}
+          <Text style={styles.bottomCopyText}>
+            {copied ? '已复制指令' : '复制给 AI 的指令'}
+          </Text>
+        </PressableScale>
+        <PressableScale onPress={goBackToAccess} style={styles.bottomGo}>
+          <KeyRound size={15} color="#fff" />
+          <Text style={styles.bottomGoText}>我已拿到 openId，去登录</Text>
+        </PressableScale>
+      </View>
     </View>
   )
 }
 
-function createStyles(c: ThemeColors) {
+function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    root: { flex: 1 },
-    header: {
+    root: { flex: 1, backgroundColor: colors.background },
+    hero: {
+      paddingHorizontal: 18,
+      paddingBottom: 26,
+      borderBottomLeftRadius: 28,
+      borderBottomRightRadius: 28,
+    },
+    heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    backBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.18)',
+    },
+    heroTopTitle: { color: '#fff', fontSize: 15, fontWeight: '800' },
+    heroBadge: {
+      marginTop: 18,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
-      paddingHorizontal: 16,
-      paddingBottom: 12,
+      alignSelf: 'flex-start',
+      gap: 6,
+      paddingHorizontal: 10,
+      height: 28,
+      borderRadius: 999,
+      backgroundColor: 'rgba(255,255,255,0.18)',
     },
-    backBtn: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.surface,
-    },
-    title: {
-      color: c.text,
-      fontSize: 17,
-      fontFamily: PAPER_SERIF_FONT,
-      fontWeight: '700',
-    },
-    subtitle: {
-      marginTop: 2,
-      color: c.muted,
-      fontSize: 11,
-      fontFamily: PAPER_BODY_FONT,
-    },
-    scroll: { paddingHorizontal: 16, paddingTop: 4 },
-    card: { borderRadius: 20, marginBottom: 12 },
-    cardInner: { padding: 16 },
-    rowHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    iconBox: {
-      width: 40,
-      height: 40,
-      borderRadius: 13,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    cardTitle: {
-      color: c.text,
-      fontSize: 15,
-      fontFamily: PAPER_SERIF_FONT,
-      fontWeight: '700',
-    },
-    cardSub: { marginTop: 2, color: c.muted, fontSize: 11, fontFamily: PAPER_BODY_FONT },
-    prepList: { marginTop: 12, gap: 8 },
-    prepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-    prepText: {
-      flex: 1,
-      color: c.text,
-      fontSize: 12,
-      lineHeight: 18,
-      fontFamily: PAPER_BODY_FONT,
-    },
-    bodyText: {
+    heroBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+    heroTitle: {
       marginTop: 10,
-      color: c.muted,
-      fontSize: 12,
-      lineHeight: 19,
-      fontFamily: PAPER_BODY_FONT,
+      color: '#fff',
+      fontSize: 21,
+      fontWeight: '800',
+      lineHeight: 30,
+      letterSpacing: 0.2,
     },
-    promptBox: {
-      marginTop: 12,
-      padding: 12,
-      borderRadius: 13,
-      backgroundColor: c.surfaceAlt,
-    },
-    promptText: {
-      color: c.text,
+    heroSub: {
+      marginTop: 8,
+      color: 'rgba(255,255,255,0.88)',
       fontSize: 11.5,
       lineHeight: 18,
-      fontFamily: PAPER_BODY_FONT,
     },
-    primaryBtn: {
+    heroPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+    heroPill: {
+      paddingHorizontal: 10,
+      height: 24,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.18)',
+    },
+    heroPillText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+    body: { marginTop: -14, paddingHorizontal: 14 },
+    cardTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+    prepareCard: {
+      padding: 15,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+      gap: 11,
+    },
+    prepareRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+    prepareIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    prepareLabel: { color: colors.text, fontSize: 13, fontWeight: '700' },
+    prepareText: { marginTop: 2, color: colors.muted, fontSize: 11.5, lineHeight: 17.5 },
+    safetyNote: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 7,
+      padding: 10,
+      borderRadius: 12,
+      backgroundColor: colors.greenSoft,
+    },
+    safetyNoteText: {
+      flex: 1,
+      color: colors.green,
+      fontSize: 11,
+      lineHeight: 17,
+      fontWeight: '600',
+    },
+    modeNote: {
+      marginTop: 10,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 9,
+      padding: 13,
+      borderRadius: 18,
+      backgroundColor: colors.redSoft,
+    },
+    modeNoteTitle: { color: colors.red, fontSize: 12.5, fontWeight: '800', lineHeight: 18 },
+    modeNoteText: { marginTop: 4, color: colors.red, fontSize: 11, lineHeight: 17 },
+    quickCard: {
+      marginTop: 10,
+      padding: 15,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+    },
+    quickTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+    quickText: { marginTop: 5, color: colors.muted, fontSize: 11.5, lineHeight: 18 },
+    quickBtn: {
       marginTop: 12,
       height: 44,
       borderRadius: 13,
@@ -282,37 +564,167 @@ function createStyles(c: ThemeColors) {
       alignItems: 'center',
       justifyContent: 'center',
       gap: 7,
-      backgroundColor: c.indigo,
+      backgroundColor: colors.indigo,
     },
-    primaryBtnText: { color: c.onAccent, fontSize: 13, fontWeight: '700' },
-    stepList: { marginTop: 12, gap: 12 },
-    stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-    stepBadge: {
-      width: 22,
-      height: 22,
-      borderRadius: 11,
-      backgroundColor: c.indigoSoft,
+    quickBtnDone: { backgroundColor: colors.green },
+    quickBtnText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+    previewToggle: {
+      marginTop: 8,
+      alignItems: 'center',
+      paddingVertical: 6,
+    },
+    previewToggleText: { color: colors.indigo, fontSize: 11.5, fontWeight: '700' },
+    promptBox: {
+      marginTop: 6,
+      padding: 12,
+      borderRadius: 13,
+      backgroundColor: colors.surfaceAlt,
+    },
+    promptText: { color: colors.text, fontSize: 11, lineHeight: 18 },
+    stepsHead: {
+      marginTop: 18,
+      marginBottom: 8,
+      paddingHorizontal: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    stepsHeadTitle: { color: colors.text, fontSize: 14.5, fontWeight: '800' },
+    stepsHeadSub: { color: colors.muted, fontSize: 11, fontWeight: '600' },
+    stepCard: {
+      marginBottom: 10,
+      padding: 15,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+    },
+    stepHead: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+    stepNo: {
+      width: 25,
+      height: 25,
+      borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: 1,
+      backgroundColor: colors.indigo,
     },
-    stepNum: { color: c.indigo, fontSize: 11.5, fontWeight: '800' },
-    stepTitle: { color: c.text, fontSize: 13, fontWeight: '700' },
-    stepBody: {
-      marginTop: 3,
-      color: c.muted,
-      fontSize: 11.5,
+    stepNoText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+    stepTitle: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '800', lineHeight: 20 },
+    stepLead: {
+      marginTop: 7,
+      color: colors.text,
+      fontSize: 12,
+      fontWeight: '600',
       lineHeight: 18,
-      fontFamily: PAPER_BODY_FONT,
     },
-    tipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-    tipText: {
+    detailList: { marginTop: 8, gap: 6 },
+    detailRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+    detailDot: {
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: colors.indigo,
+      marginTop: 7,
+    },
+    detailText: { flex: 1, color: colors.muted, fontSize: 11.5, lineHeight: 18.5 },
+    stepTip: {
+      marginTop: 10,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 7,
+      padding: 10,
+      borderRadius: 12,
+      backgroundColor: colors.amber + '1D',
+    },
+    stepTipText: {
       flex: 1,
-      color: c.muted,
-      fontSize: 11.5,
-      lineHeight: 18,
-      fontFamily: PAPER_BODY_FONT,
+      color: colors.amber,
+      fontSize: 11,
+      lineHeight: 17,
+      fontWeight: '600',
     },
+    urlCard: {
+      marginTop: 10,
+      padding: 11,
+      borderRadius: 14,
+      backgroundColor: colors.surfaceAlt,
+    },
+    urlLabel: { color: colors.muted, fontSize: 10.5, fontWeight: '700' },
+    urlText: { marginTop: 4, color: colors.text, fontSize: 11.5, fontWeight: '600' },
+    urlCopyBtn: {
+      marginTop: 9,
+      height: 36,
+      borderRadius: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.indigo,
+    },
+    urlCopyText: { color: '#fff', fontSize: 12, fontWeight: '700' },
+    faqCard: {
+      marginTop: 8,
+      padding: 15,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+    },
+    faqHead: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 10 },
+    faqItem: { marginBottom: 12 },
+    faqQ: { color: colors.text, fontSize: 12.5, fontWeight: '800', lineHeight: 18.5 },
+    faqA: { marginTop: 3, color: colors.muted, fontSize: 11.5, lineHeight: 18 },
+    warnCard: {
+      marginTop: 10,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      padding: 12,
+      borderRadius: 16,
+      backgroundColor: colors.amber + '1D',
+    },
+    warnText: {
+      flex: 1,
+      color: colors.amber,
+      fontSize: 11,
+      lineHeight: 17,
+      fontWeight: '600',
+    },
+    bottomBar: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      flexDirection: 'row',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      backgroundColor: colors.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.line,
+    },
+    bottomCopy: {
+      flex: 0.92,
+      height: 44,
+      borderRadius: 13,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.indigoSoft,
+    },
+    bottomCopyText: { color: colors.indigo, fontSize: 12, fontWeight: '800' },
+    bottomGo: {
+      flex: 1.08,
+      height: 44,
+      borderRadius: 13,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: colors.indigo,
+    },
+    bottomGoText: { color: '#fff', fontSize: 12, fontWeight: '800' },
   })
 }
 
