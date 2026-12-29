@@ -781,7 +781,7 @@ function ProfileScreen() {
                 </View>
               </PressableScale>
               <PressableScale
-                onPress={() => void update.check()}
+                onPress={() => void update.check(true)}
                 disabled={update.checking || update.downloading}
                 style={[
                   styles.smallBtn,

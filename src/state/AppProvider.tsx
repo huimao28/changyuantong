@@ -159,7 +159,8 @@ interface AppContextValue {
     error: string | null
     downloading: boolean
     progress: number
-    check: () => Promise<UpdateCheckResult | null>
+    manualPromptTick: number
+    check: (manual?: boolean) => Promise<UpdateCheckResult | null>
     downloadAndInstall: (manifest: UpdateManifest) => Promise<void>
   }
 }
@@ -178,6 +179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [updateError, setUpdateError] = useState<string | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [updateProgress, setUpdateProgress] = useState(0)
+  const [manualPromptTick, setManualPromptTick] = useState(0)
   const [secrets, setSecrets] = useState<JwxtLoginSecrets | null>(null)
   const secretsRef = useRef<JwxtLoginSecrets | null>(null)
   const [ehallSyncing, setEhallSyncing] = useState(false)
@@ -457,7 +459,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [hydrated, weatherTick])
 
-  const checkUpdate = useCallback(async () => {
+  const checkUpdate = useCallback(async (manual = false) => {
     if (updateActive.current) return null
     updateActive.current = true
     setUpdateChecking(true)
@@ -465,6 +467,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const result = await checkForUpdate()
       setUpdateInfo(result)
+      if (manual && result.available) {
+        setManualPromptTick((n) => n + 1)
+      }
       return result
     } catch (err) {
       setUpdateError(friendlyError(err, '检查更新失败，请稍后重试。'))
@@ -566,6 +571,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         error: updateError,
         downloading,
         progress: updateProgress,
+        manualPromptTick,
         check: checkUpdate,
         downloadAndInstall,
       },
@@ -596,6 +602,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateError,
       downloading,
       updateProgress,
+      manualPromptTick,
       checkUpdate,
       downloadAndInstall,
     ],

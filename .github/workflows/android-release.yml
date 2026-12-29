@@ -78,6 +78,7 @@ jobs:
       - name: Build Android Release APK
         env:
           EXPO_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+          EXPO_PUBLIC_QUARK_UPDATE_URL: ${{ vars.QUARK_UPDATE_URL }}
           NODE_OPTIONS: '--max-old-space-size=6144'
           ORG_GRADLE_PROJECT_reactNativeArchitectures: ${{ inputs.architectures || 'arm64-v8a,armeabi-v7a' }}
         working-directory: android
@@ -138,6 +139,7 @@ jobs:
           if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
             TAG_NAME="v${VERSION_NAME}"
           fi
+          echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
             gh release upload "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" --clobber
           else
@@ -145,3 +147,12 @@ jobs:
               --title "常院通 ${TAG_NAME}" \
               --notes "常院通（常德学院）Android 正式版签名安装包（versionName: ${VERSION_NAME}, versionCode: ${VERSION_CODE}）。"
           fi
+
+      - name: Publish Update Manifest
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUARK_UPDATE_URL: ${{ vars.QUARK_UPDATE_URL }}
+        run: |
+          chmod +x .github/scripts/publish-update-manifest.sh
+          .github/scripts/publish-update-manifest.sh "${RELEASE_TAG}" official

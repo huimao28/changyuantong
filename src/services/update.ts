@@ -4,7 +4,13 @@ import * as IntentLauncher from 'expo-intent-launcher'
 import { sha256 } from 'js-sha256'
 import { toByteArray } from 'base64-js'
 import { NativeModules, Platform } from 'react-native'
-import { GITHUB_MIRROR_PREFIXES, GITHUB_REPO as CONFIG_GITHUB_REPO, UPDATE_BASE_URL } from '../config'
+import {
+  GITHUB_MIRROR_PREFIXES,
+  GITHUB_REPO as CONFIG_GITHUB_REPO,
+  QUARK_UPDATE_URL,
+  UPDATE_BASE_URL,
+  UPDATE_MANIFEST_MIRROR_PREFIX,
+} from '../config'
 import { clearCachedUpdateApks } from './cache'
 
 export const GITHUB_REPO = CONFIG_GITHUB_REPO
@@ -35,6 +41,12 @@ export interface UpdateManifest {
   publishedAt: number
   /** 同一版本在其他通道的备用下载地址（如 Qoder 与 GitHub 同时发布时）。 */
   altUrls?: string[]
+  /** 夸克网盘下载链接（优先从 Release 正文或清单解析，回退到 QUARK_UPDATE_URL） */
+  quarkUrl?: string
+  /** GitHub Release 页面地址 */
+  releasePageUrl?: string
+  /** 是否通过国内镜像获取到更新清单 */
+  viaMirror?: boolean
 }
 
 export interface UpdateCheckResult {
@@ -56,6 +68,14 @@ export function currentAppVersion(): { name: string; code: number } {
     name: Application.nativeApplicationVersion ?? '1.0.0',
     code: currentVersionCode(),
   }
+}
+
+function extractQuarkUrl(rawBody: string, explicit?: string): string {
+  const direct = (explicit ?? '').trim()
+  if (/^https?:\/\/pan\.quark\.cn\//i.test(direct)) return direct
+  const match = rawBody.match(/https?:\/\/pan\.quark\.cn\/s\/[A-Za-z0-9_-]+(?:\?[^\s)\]]+)?/i)
+  if (match?.[0]) return match[0]
+  return QUARK_UPDATE_URL
 }
 
 async function fetchQoderLatest(): Promise<UpdateManifest | null> {
@@ -94,9 +114,11 @@ interface GithubRelease {
   tag_name?: string
   name?: string
   body?: string
+  html_url?: string
   published_at?: string
   prerelease?: boolean
   draft?: boolean
+  quark_url?: string
   assets?: {
     name?: string
     size?: number
@@ -105,7 +127,7 @@ interface GithubRelease {
   }[]
 }
 
-function parseGithubRelease(release: GithubRelease): UpdateManifest | null {
+function parseGithubRelease(release: GithubRelease, viaMirror = false): UpdateManifest | null {
   const versionName = String(release.tag_name ?? '')
     .replace(/^v/i, '')
     .trim()
@@ -119,6 +141,10 @@ function parseGithubRelease(release: GithubRelease): UpdateManifest | null {
   const parsedCode = codeMatch ? Number.parseInt(codeMatch[1], 10) : 0
   const shaMatch = rawBody.match(/SHA-?256[^0-9a-f]{0,8}([0-9a-f]{64})/i)
   const publishedAt = release.published_at ? Date.parse(release.published_at) : NaN
+  const quarkUrl = extractQuarkUrl(rawBody, release.quark_url)
+  const releasePageUrl =
+    release.html_url ||
+    (GITHUB_REPO ? `https://github.com/${GITHUB_REPO}/releases/tag/${release.tag_name}` : '')
   return {
     versionCode: Number.isFinite(parsedCode) ? parsedCode : 0,
     versionName,
@@ -128,6 +154,9 @@ function parseGithubRelease(release: GithubRelease): UpdateManifest | null {
     notes,
     force: /强制更新/.test(rawBody),
     publishedAt: Number.isFinite(publishedAt) ? publishedAt : Date.now(),
+    quarkUrl: quarkUrl || undefined,
+    releasePageUrl: releasePageUrl || undefined,
+    viaMirror,
   }
 }
 
@@ -139,20 +168,66 @@ function githubHeaders(): Record<string, string> {
   }
 }
 
+async function fetchWithTimeout(url: string, headers: Record<string, string>, timeoutMs = 8000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { headers, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 与微信通知进化同款的静态清单通道：
+ * 优先读取 update-manifests 分支（GitHub Raw 直连 -> ghfast.top 国内镜像自动回退），
+ * 避免 GitHub API 匿名限流并提升国内网络连通性。
+ */
+async function fetchUpdateManifestBranch(
+  channel: 'official' | 'beta',
+): Promise<UpdateManifest | null> {
+  if (!GITHUB_REPO) return null
+  const rawUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/update-manifests/${channel}.json`
+  const candidates: { url: string; viaMirror: boolean }[] = [
+    { url: rawUrl, viaMirror: false },
+    { url: `${UPDATE_MANIFEST_MIRROR_PREFIX}${rawUrl}`, viaMirror: true },
+  ]
+  for (const candidate of candidates) {
+    try {
+      const res = await fetchWithTimeout(
+        `${candidate.url}?t=${Date.now()}`,
+        { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+        6500,
+      )
+      if (!res.ok) continue
+      const json = (await res.json()) as GithubRelease
+      const manifest = parseGithubRelease(json, candidate.viaMirror)
+      if (manifest) return manifest
+    } catch {
+      /* 尝试下一通道 */
+    }
+  }
+  return null
+}
+
 async function fetchGithubLatest(): Promise<UpdateManifest | null> {
+  const fromManifest = await fetchUpdateManifestBranch('official')
+  if (fromManifest) return fromManifest
   if (!GITHUB_LATEST_RELEASE_API) return null
-  const res = await fetch(GITHUB_LATEST_RELEASE_API, { headers: githubHeaders() })
+  const res = await fetchWithTimeout(GITHUB_LATEST_RELEASE_API, githubHeaders(), 9000)
   if (!res.ok) throw new Error(`GitHub 更新服务返回 ${res.status}`)
   const release = (await res.json()) as GithubRelease
-  const manifest = parseGithubRelease(release)
+  const manifest = parseGithubRelease(release, false)
   if (!manifest) throw new Error('GitHub 发布信息不完整')
   return manifest
 }
 
-/** 测试版更新：只在 GitHub 仓库查找最新的预发布（tag 含 -test），忽略正式版与静态通道。 */
+/** 测试版更新：优先读 update-manifests/beta.json，回退到 GitHub Releases 列表。 */
 async function fetchGithubTestLatest(): Promise<UpdateManifest | null> {
+  const fromManifest = await fetchUpdateManifestBranch('beta')
+  if (fromManifest) return fromManifest
   if (!GITHUB_RELEASES_API) return null
-  const res = await fetch(GITHUB_RELEASES_API, { headers: githubHeaders() })
+  const res = await fetchWithTimeout(GITHUB_RELEASES_API, githubHeaders(), 9000)
   if (!res.ok) throw new Error(`GitHub 测试更新服务返回 ${res.status}`)
   const releases = (await res.json()) as GithubRelease[]
   let best: UpdateManifest | null = null
@@ -160,7 +235,7 @@ async function fetchGithubTestLatest(): Promise<UpdateManifest | null> {
     if (release.draft || !release.prerelease) continue
     const tag = String(release.tag_name ?? '')
     if (!/-test\b/i.test(tag) && !/\btest\b/i.test(tag)) continue
-    const manifest = parseGithubRelease(release)
+    const manifest = parseGithubRelease(release, false)
     if (!manifest) continue
     if (
       !best ||
@@ -193,8 +268,8 @@ function sameRelease(a: UpdateManifest, b: UpdateManifest): boolean {
 
 /**
  * 检查更新：
- * - 测试版只查 GitHub 测试预发布，不查静态清单；
- * - 正式版同时查询 GitHub 与静态清单两个来源；两者都未配置时直接返回“已是最新”。
+ * - 测试版只查 beta 清单与测试预发布；
+ * - 正式版优先走 update-manifests/official.json（GitHub 直连 + ghfast.top 国内镜像），回退到 GitHub Releases API。
  */
 export async function checkForUpdate(): Promise<UpdateCheckResult> {
   const current = currentAppVersion()
