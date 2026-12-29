@@ -26,7 +26,10 @@ export const PROJECT_URL = GITHUB_REPO
  * 可选的夸克网盘更新分享链接（如 https://pan.quark.cn/s/xxxx）。
  * 若 GitHub Release 正文中包含 pan.quark.cn 链接，会优先使用该版本对应的夸克链接。
  */
-export const QUARK_UPDATE_URL = (process.env.EXPO_PUBLIC_QUARK_UPDATE_URL ?? '').trim()
+export const QUARK_UPDATE_URL = (
+  process.env.EXPO_PUBLIC_QUARK_UPDATE_URL ??
+  'https://pan.quark.cn/s/23a2be379a36#/list/share'
+).trim()
 
 /** 清单镜像前缀（与微信通知进化一致：直连优先，超时/失败自动切 ghfast.top） */
 export const UPDATE_MANIFEST_MIRROR_PREFIX = 'https://ghfast.top/'
