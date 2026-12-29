@@ -3,13 +3,13 @@
     "name": "常院通",
     "slug": "changyuantong",
     "scheme": "changyuantong",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.huinaotech.Changyuantong",
-      "versionCode": 5,
+      "versionCode": 6,
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.CAMERA",
