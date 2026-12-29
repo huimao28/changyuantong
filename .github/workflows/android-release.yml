@@ -140,8 +140,21 @@ jobs:
             TAG_NAME="v${VERSION_NAME}"
           fi
           echo "RELEASE_TAG=${TAG_NAME}" >> "$GITHUB_ENV"
+          NOTES_FILE="docs/releases/${TAG_NAME}.md"
+          TAG_BODY="$(git tag -l --format='%(contents)' "${TAG_NAME}" 2>/dev/null || true)"
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
             gh release upload "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" --clobber
+            if [ -f "${NOTES_FILE}" ]; then
+              gh release edit "${TAG_NAME}" --notes-file "${NOTES_FILE}"
+            fi
+          elif [ -f "${NOTES_FILE}" ]; then
+            gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
+              --title "常院通 ${TAG_NAME}" \
+              --notes-file "${NOTES_FILE}"
+          elif [ -n "${TAG_BODY}" ]; then
+            gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
+              --title "常院通 ${TAG_NAME}" \
+              --notes "${TAG_BODY}"
           else
             gh release create "${TAG_NAME}" "${APK_PATH}" "${APK_PATH}.sha256" \
               --title "常院通 ${TAG_NAME}" \
