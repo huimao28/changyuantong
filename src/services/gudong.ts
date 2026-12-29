@@ -5,6 +5,7 @@ export const GUDONG_API_BASE = 'https://wxhttps.cootoo.com/wxappx_login2'
 export const GUDONG_GATEWAY_PATH = '/link/overallSituationToPost'
 export const GUDONG_LOGIN_PATH = '/wechat/loginByCode'
 export const GUDONG_CHECK_PATH = '/wxapps/people/getPeopleCheck'
+export const GUDONG_AUTH_PATH = '/wxapps/people/getPeopleAuthorization'
 export const GUDONG_OPEN_LOCK_PATH = '/wxapps/order/openLock'
 export const GUDONG_OPEN_ACCESS_PATH = '/wxapps/accessControl/openAccessControl'
 export const GUDONG_QR_CODE_DATA_PATH = '/people/getQrCodeData'
@@ -207,6 +208,44 @@ export async function loginGudong(params: {
   return session
 }
 
+async function postForm(
+  url: string,
+  fields: Record<string, unknown>,
+  timeoutMs = 15000,
+): Promise<GudongApiEnvelope> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const searchParams = new URLSearchParams()
+    for (const [k, v] of Object.entries(fields)) {
+      if (v === undefined || v === null) continue
+      searchParams.append(k, typeof v === 'string' ? v : String(v))
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+      },
+      body: searchParams.toString(),
+    })
+    const text = await res.text()
+    let parsed: GudongApiEnvelope
+    try {
+      parsed = JSON.parse(text) as GudongApiEnvelope
+    } catch {
+      throw new Error(`咕咚服务响应异常（HTTP ${res.status}）`)
+    }
+    if (!res.ok) {
+      throw new Error(parsed.msg || parsed.message || `咕咚请求失败（HTTP ${res.status}）`)
+    }
+    return parsed
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function callGateway(
   session: GudongSession,
   requestAddress: string,
@@ -214,7 +253,7 @@ async function callGateway(
   allowRetry = true,
 ): Promise<{ res: GudongApiEnvelope; session: GudongSession }> {
   const url = `${GUDONG_API_BASE}${GUDONG_GATEWAY_PATH}?auth_token=${encodeURIComponent(session.token)}`
-  const res = await postJson(url, {
+  const res = await postForm(url, {
     requestAddress,
     ...params,
   })
@@ -286,13 +325,41 @@ function collectCandidateRecords(
 export async function fetchGudongLocks(
   session: GudongSession,
 ): Promise<{ locks: GudongLockItem[]; session: GudongSession }> {
-  const { res, session: nextSession } = await callGateway(session, GUDONG_CHECK_PATH, {
-    peopleId: session.peopleId,
-    peopleID: session.peopleInternalId || session.peopleId,
-  })
-
   const rawCandidates: { record: Record<string, unknown>; hintKind?: GudongUnlockKind }[] = []
-  collectCandidateRecords(res.data, rawCandidates)
+  let activeSession = session
+  let checkErr: unknown = null
+
+  try {
+    const checkRes = await callGateway(activeSession, GUDONG_CHECK_PATH)
+    activeSession = checkRes.session
+    collectCandidateRecords(checkRes.res.data, rawCandidates)
+  } catch (e) {
+    checkErr = e
+  }
+
+  try {
+    const authRes = await callGateway(activeSession, GUDONG_AUTH_PATH)
+    activeSession = authRes.session
+    const authData = authRes.res.data
+    if (
+      authData &&
+      typeof authData === 'object' &&
+      !Array.isArray(authData) &&
+      Array.isArray((authData as Record<string, unknown>).accessControlList)
+    ) {
+      collectCandidateRecords(
+        (authData as Record<string, unknown>).accessControlList,
+        rawCandidates,
+        'access',
+      )
+    }
+    collectCandidateRecords(authData, rawCandidates, 'access')
+  } catch (e) {
+    if (checkErr) throw checkErr
+    if (rawCandidates.length === 0) throw e
+  }
+
+  const nextSession = activeSession
 
   const seen = new Set<string>()
   const locks: GudongLockItem[] = []

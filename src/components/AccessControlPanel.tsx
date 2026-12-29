@@ -1,16 +1,11 @@
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Clipboard from 'expo-clipboard'
-import * as IntentLauncher from 'expo-intent-launcher'
 import { router } from 'expo-router'
 import {
   Bluetooth,
-  Copy,
   DoorOpen,
   HelpCircle,
   KeyRound,
-  LockKeyhole,
   LogOut,
-  MessageCircle,
   QrCode,
   RefreshCw,
   ScanLine,
@@ -20,8 +15,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
-  Linking,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -35,15 +28,6 @@ import { GlassSurface, PaperSectionHeader } from './PaperUI'
 import { PressableScale } from './PressableScale'
 import { showToast } from './Toast'
 import { Sheet } from './ui'
-import {
-  buildGudongWechatScheme,
-  GUDONG_DEFAULT_NAME,
-  GUDONG_DEFAULT_PACKAGE,
-  GUDONG_WECHAT_APP_ID,
-  GUDONG_WECHAT_DEFAULT_PATH,
-  GUDONG_WECHAT_ORIGINAL_ID,
-  GUDONG_WECHAT_SHORT_LINK,
-} from '../config'
 import {
   clearGudongSession,
   fetchGudongLocks,
@@ -64,62 +48,11 @@ import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 import { friendlyError } from '../utils/errors'
 import { setScanHandler } from '../utils/scanEvents'
 
-const ACCESS_CONFIG_KEY = 'cyt.access.gudong.v1'
-
-interface GudongConfig {
-  wechatPath: string
-  wechatShortLink: string
-  packageName: string
-  customUrl: string
-  roomNote: string
-}
-
-const DEFAULT_GUDONG: GudongConfig = {
-  wechatPath: GUDONG_WECHAT_DEFAULT_PATH,
-  wechatShortLink: GUDONG_WECHAT_SHORT_LINK,
-  packageName: GUDONG_DEFAULT_PACKAGE,
-  customUrl: '',
-  roomNote: '',
-}
-
-async function openWeChat(): Promise<boolean> {
-  try {
-    const canOpen = await Linking.canOpenURL('weixin://')
-    if (canOpen) {
-      await Linking.openURL('weixin://')
-      return true
-    }
-  } catch {
-    /* 尝试 Android 包名拉起 */
-  }
-  if (Platform.OS === 'android') {
-    try {
-      await IntentLauncher.startActivityAsync('android.intent.action.MAIN', {
-        packageName: 'com.tencent.mm',
-        category: 'android.intent.category.LAUNCHER',
-      })
-      return true
-    } catch {
-      try {
-        await Linking.openURL('intent://#Intent;package=com.tencent.mm;end')
-        return true
-      } catch {
-        return false
-      }
-    }
-  }
-  return false
-}
-
 export function AccessControlPanel() {
   const { colors } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const { hbeu } = useUtility()
-
-  const [config, setConfig] = useState<GudongConfig>(DEFAULT_GUDONG)
-  const [editOpen, setEditOpen] = useState(false)
-  const [draft, setDraft] = useState<GudongConfig>(DEFAULT_GUDONG)
 
   const [session, setSession] = useState<GudongSession | null>(null)
   const [locks, setLocks] = useState<GudongLockItem[]>([])
@@ -156,23 +89,6 @@ export function AccessControlPanel() {
 
   useEffect(() => {
     let active = true
-    void AsyncStorage.getItem(ACCESS_CONFIG_KEY).then((raw) => {
-      if (!active || !raw) return
-      try {
-        const parsed = JSON.parse(raw) as Partial<GudongConfig>
-        const next: GudongConfig = {
-          wechatPath: parsed.wechatPath?.trim() || GUDONG_WECHAT_DEFAULT_PATH,
-          wechatShortLink: parsed.wechatShortLink?.trim() || GUDONG_WECHAT_SHORT_LINK,
-          packageName: parsed.packageName?.trim() || '',
-          customUrl: parsed.customUrl?.trim() || '',
-          roomNote: parsed.roomNote?.trim() || '',
-        }
-        setConfig(next)
-        setDraft(next)
-      } catch {
-        /* 忽略损坏配置 */
-      }
-    })
     void loadGudongSession().then((saved) => {
       if (!active || !saved) return
       setSession(saved)
@@ -221,7 +137,7 @@ export function AccessControlPanel() {
   }
 
   const handleLogout = () => {
-    appAlert('退出咕咚账号？', '将立即清除本机 SecureStore 中保存的咕咚密码与登录令牌。', [
+    appAlert('退出咕咚账号？', '将立即清除本机 SecureStore 中保存的咕咚密码、openId 与登录令牌。', [
       { text: '取消', style: 'cancel' },
       {
         text: '退出登录',
@@ -252,7 +168,7 @@ export function AccessControlPanel() {
     } catch (e) {
       appAlert(
         '远程开门失败',
-        `${friendlyError(e, '无法发送远程开锁指令')}\n\n可尝试同一行的「蓝牙」开锁、上方「出示动态码 / 扫码开门」，或使用下方微信降级入口。`,
+        `${friendlyError(e, '无法发送远程开锁指令')}\n\n可尝试同一行的「蓝牙开锁」，或使用上方「出示动态码 / 扫码开门」。`,
       )
     } finally {
       setUnlockingId(null)
@@ -276,7 +192,7 @@ export function AccessControlPanel() {
     } catch (e) {
       appAlert(
         '蓝牙开锁失败',
-        `${friendlyError(e, '无法完成蓝牙开锁')}\n\n请确认已开启手机蓝牙并授予附近设备权限，也可改用远程开门、二维码开门或微信降级入口。`,
+        `${friendlyError(e, '无法完成蓝牙开锁')}\n\n请确认已开启手机蓝牙并授予附近设备权限，也可改用远程开门或二维码开门。`,
       )
     } finally {
       setBleUnlockingId(null)
@@ -317,76 +233,17 @@ export function AccessControlPanel() {
         return {
           ...item,
           kind: nextKind,
-          subtitle: `${nextKind === 'access' ? '公共门禁' : '宿舍门锁'} · ID ${item.locationID}`,
+          subtitle: [
+            nextKind === 'access' ? '公共门禁' : '宿舍门锁',
+            item.lockMacID ? '支持蓝牙' : '',
+            `ID ${item.locationID}`,
+          ]
+            .filter(Boolean)
+            .join(' · '),
         }
       }),
     )
   }
-
-  const saveConfig = useCallback(() => {
-    const next: GudongConfig = {
-      wechatPath: draft.wechatPath.trim() || GUDONG_WECHAT_DEFAULT_PATH,
-      wechatShortLink: draft.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK,
-      packageName: draft.packageName.trim(),
-      customUrl: draft.customUrl.trim(),
-      roomNote: draft.roomNote.trim(),
-    }
-    setConfig(next)
-    void AsyncStorage.setItem(ACCESS_CONFIG_KEY, JSON.stringify(next)).catch(() => undefined)
-    setEditOpen(false)
-  }, [draft])
-
-  const openViaWeChatShortLink = useCallback(async () => {
-    const shortLink = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
-    await Clipboard.setStringAsync(shortLink).catch(() => undefined)
-    showToast('已复制咕咚智能小程序短链，正在打开微信…')
-    const opened = await openWeChat()
-    if (!opened) {
-      appAlert(
-        '已复制小程序链接',
-        `未能自动拉起微信，已将「${shortLink}」复制到剪贴板，请手动打开微信粘贴即可进入咕咚智能门禁。`,
-      )
-    }
-  }, [config.wechatShortLink])
-
-  const copyShortLinkOnly = useCallback(async () => {
-    const link = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
-    try {
-      await Clipboard.setStringAsync(link)
-      showToast('已复制咕咚智能小程序短链')
-    } catch {
-      appAlert('复制失败', '请稍后重试。')
-    }
-  }, [config.wechatShortLink])
-
-  const openGudongDirect = useCallback(async () => {
-    const custom = config.customUrl.trim()
-    if (custom) {
-      try {
-        if (/^https?:\/\//i.test(custom)) {
-          router.push({ pathname: '/webview', params: { url: custom, title: GUDONG_DEFAULT_NAME } })
-          return
-        }
-        await Linking.openURL(custom)
-        return
-      } catch {
-        /* 回退到微信短链方式 */
-      }
-    }
-    await openViaWeChatShortLink()
-  }, [config.customUrl, openViaWeChatShortLink])
-
-  const tryWechatPlainScheme = useCallback(async () => {
-    const shortLink = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
-    await Clipboard.setStringAsync(shortLink).catch(() => undefined)
-    try {
-      await Linking.openURL(buildGudongWechatScheme(config.wechatPath))
-    } catch {
-      await openViaWeChatShortLink()
-    }
-  }, [config.wechatPath, config.wechatShortLink, openViaWeChatShortLink])
-
-  const shortLink = config.wechatShortLink.trim() || GUDONG_WECHAT_SHORT_LINK
 
   return (
     <ScrollView
@@ -444,7 +301,7 @@ export function AccessControlPanel() {
         {!session ? (
           <>
             <Text style={styles.cardDesc}>
-              登录咕咚智能账号后，可在常院通内直接使用远程开门、出示动态门禁二维码、扫码开门及蓝牙近场开锁。账号密码仅保存在本机硬件级加密存储（SecureStore），不会上传到第三方服务器。
+              登录咕咚智能账号后，可在常院通内直接使用远程开门、出示动态门禁二维码、扫码开门及蓝牙近场开锁。账号密码与 openId 仅保存在本机硬件级加密存储（SecureStore），不会上传到第三方服务器。
             </Text>
             <PressableScale onPress={openLoginSheet} style={styles.primaryBtn}>
               <Unlock size={16} color={colors.onAccent} />
@@ -596,78 +453,24 @@ export function AccessControlPanel() {
         )}
       </GlassSurface>
 
-      <PaperSectionHeader
-        title="微信快捷降级入口"
-        note="配置入口"
-        onPress={() => {
-          setDraft(config)
-          setEditOpen(true)
-        }}
-      />
-
-      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-        <View style={styles.cardHeader}>
-          <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
-            <LockKeyhole size={20} color={colors.indigo} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>咕咚智能 · 微信小程序兜底</Text>
-            <Text style={styles.cardSub}>
-              {config.roomNote
-                ? `宿舍备注：${config.roomNote} · ${GUDONG_WECHAT_APP_ID}`
-                : `直连不可用时可随时切回微信 · ${GUDONG_WECHAT_APP_ID}`}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.linkBadge}>
-          <MessageCircle size={13} color={colors.indigo} />
-          <Text style={styles.linkBadgeText} numberOfLines={1}>
-            {shortLink}
-          </Text>
-        </View>
-
-        <Text style={styles.cardDesc}>
-          若网络波动或需蓝牙近场开锁，可点击下方按钮复制小程序短链并拉起微信进入「咕咚智能」。
-        </Text>
-
-        <PressableScale onPress={() => void openGudongDirect()} style={styles.primaryBtn}>
-          <MessageCircle size={16} color={colors.onAccent} />
-          <Text style={styles.primaryBtnText}>复制短链并打开微信</Text>
-        </PressableScale>
-
-        <View style={styles.btnRow}>
-          <PressableScale
-            onPress={() => void tryWechatPlainScheme()}
-            style={[styles.outlineBtn, { flex: 1 }]}
-          >
-            <KeyRound size={15} color={colors.indigo} />
-            <Text style={styles.outlineBtnText}>尝试 Scheme 直跳</Text>
-          </PressableScale>
-          <PressableScale onPress={() => void copyShortLinkOnly()} style={styles.secondaryBtn}>
-            <Copy size={16} color={colors.indigo} />
-          </PressableScale>
-        </View>
-      </GlassSurface>
-
       <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
         <Text style={styles.tipsTitle}>门禁使用提示</Text>
         <View style={styles.tipRow}>
           <ShieldCheck size={15} color={colors.amber} />
           <Text style={styles.tipText}>
-            咕咚登录密码与 auth_token 仅保存在本机 SecureStore 加密存储中，退出登录即刻销毁；密码传输前在本地做 MD5 摘要。
+            咕咚登录密码、openId 与 auth_token 仅保存在本机 SecureStore 加密存储中，退出登录即刻销毁；密码传输前在本地做 MD5 摘要。
           </Text>
         </View>
         <View style={styles.tipRow}>
           <Bluetooth size={15} color={colors.indigo} />
           <Text style={styles.tipText}>
-            如宿舍门锁仅支持蓝牙近场开锁或远程开锁暂不可用，请使用上方「复制短链并打开微信」降级入口。
+            使用蓝牙开锁时请保持手机蓝牙开启并靠近门锁，Android 12+ 需授予「附近设备」权限。
           </Text>
         </View>
         <View style={styles.tipRow}>
           <QrCode size={15} color={colors.green} />
           <Text style={styles.tipText}>
-            小程序原始 ID：{GUDONG_WECHAT_ORIGINAL_ID}。也可在小程序右上角「··· → 添加到桌面」创建桌面开锁快捷方式。
+            动态门禁二维码每 30 秒自动刷新且不落盘缓存，切后台立即清空；请勿截屏或分享给他人代开。
           </Text>
         </View>
       </GlassSurface>
@@ -799,52 +602,6 @@ export function AccessControlPanel() {
         session={session}
         onSessionUpdate={setSession}
       />
-
-      <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title="配置咕咚智能入口">
-        <View style={styles.sheetBody}>
-          <Text style={styles.fieldLabel}>小程序启动路径（明文 URL Scheme path）</Text>
-          <TextInput
-            value={draft.wechatPath}
-            onChangeText={(text) => setDraft((prev) => ({ ...prev, wechatPath: text }))}
-            placeholder={GUDONG_WECHAT_DEFAULT_PATH}
-            placeholderTextColor={colors.subtle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>微信小程序短链（兜底备用）</Text>
-          <TextInput
-            value={draft.wechatShortLink}
-            onChangeText={(text) => setDraft((prev) => ({ ...prev, wechatShortLink: text }))}
-            placeholder={GUDONG_WECHAT_SHORT_LINK}
-            placeholderTextColor={colors.subtle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>宿舍房间备注（仅本机显示，可选）</Text>
-          <TextInput
-            value={draft.roomNote}
-            onChangeText={(text) => setDraft((prev) => ({ ...prev, roomNote: text }))}
-            placeholder="例如 1号栋-3层-301"
-            placeholderTextColor={colors.subtle}
-            style={styles.input}
-          />
-          <Text style={styles.fieldLabel}>自定义直达链接（如支付宝版或完整 Scheme，可选）</Text>
-          <TextInput
-            value={draft.customUrl}
-            onChangeText={(text) => setDraft((prev) => ({ ...prev, customUrl: text }))}
-            placeholder="留空则默认使用微信短链方式"
-            placeholderTextColor={colors.subtle}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={styles.input}
-          />
-          <PressableScale onPress={saveConfig} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>保存门禁配置</Text>
-          </PressableScale>
-        </View>
-      </Sheet>
     </ScrollView>
   )
 }
@@ -1063,22 +820,6 @@ function createStyles(colors: ThemeColors) {
       fontWeight: '700',
       color: colors.indigo,
     },
-    linkBadge: {
-      marginTop: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 11,
-      paddingVertical: 8,
-      borderRadius: 11,
-      backgroundColor: colors.indigoSoft,
-    },
-    linkBadgeText: {
-      flex: 1,
-      color: colors.indigo,
-      fontSize: 11.5,
-      fontWeight: '600',
-    },
     cardDesc: {
       marginTop: 10,
       color: colors.muted,
@@ -1120,14 +861,6 @@ function createStyles(colors: ThemeColors) {
       color: colors.indigo,
       fontSize: 12.5,
       fontWeight: '700',
-    },
-    secondaryBtn: {
-      width: 42,
-      height: 42,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.surfaceAlt,
     },
     tipsTitle: {
       color: colors.text,
