@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.1.0",
-  "name": "常院通 v1.1.0",
-  "body": "### 本次更新内容（v1.1.0 正式版）\n\n#### 咕咚智能门禁全面原生化\n- **原生咕咚账号登录与学校选择**：\n  - 支持从 `GET /school/getSchools` 实时拉取学校列表（展示「学校名 + 学校码」），默认选中 **常德学院（13039）**，支持搜索切换任意支持咕咚的高校；\n  - 支持填写微信 `openId`（一键粘贴，仅加密保存在本机 `SecureStore`，抓一次永久复用），内置 **「获取咕咚 openId 引导页」**（含 Reqable 抓包步骤与一键复制 AI 抓包指令）。\n- **多种原生开门方式齐备**：\n  - **出示动态码**：实时拉取 `/people/getQrCodeData`，本地绘制纠错等级 H 二维码，每 30 秒自动刷新并临时提亮屏幕至 80%；不缓存、切后台立即清空并停止定时器，不提供分享代开以防 token 泄露。\n  - **扫码开门**：内置相机扫码，整包 JSON 转发 `/wxapps/order/qrCodeLock` 开锁。\n  - **远程开门**：自动合并拉取宿舍门锁（`/wxapps/people/getPeopleCheck`）与公共门禁（`/wxapps/people/getPeopleAuthorization`），一键发送远程开门指令。\n  - **原生 BLE 蓝牙开锁**：集成 `react-native-ble-plx` 与 Android 12+ 蓝牙权限，支持 `FFF0/9999/8888` 特征通信、MTU 160 / 20 字节分片自适应、回执解析与结果上报。\n- **界面精简**：移除门禁页底部「微信快捷降级入口」整张卡片，聚焦纯原生门禁体验。\n\n#### 生活页签结构调整\n- **校园卡与水电**：原「水电」页签更名为 **「校园卡与水电」**，并将宿舍热水（易校园）与宿舍洗衣（净享洗衣）一并整合至该页签，方便一站式使用。\n- **饮水机独立页签**：原「热水」页签更名为 **「饮水机」**，专门放置青柠生活直饮水机入口、校园卡付款码/直饮水账单快捷入口及饮水机说明。\n\n#### 实测说明\n- **已实测通过**：咕咚账号登录、学校列表拉取、动态门禁二维码展示与刷新、宿舍房间与公共门禁列表拉取均已实测通过。\n- **待在校实测**：因作者目前不在校，**远程开门与蓝牙近场开锁尚未现场实测**，欢迎在校同学实测并反馈结果。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.0",
-  "published_at": "2026-12-29T17:28:48Z",
+  "tag_name": "v1.1.1",
+  "name": "常院通 v1.1.1",
+  "body": "### 更新内容\n- **新增「关于常院通」页面与 Sponsor 支持**：在「我的 → 数据与更新」新增入口，采用灰猫系列 Material 3 Expressive 风格，集中展示应用图标、版本号、简介、灰猫应用官网（`huimaotech.com`）、GitHub 开源仓库、暖橙色 **Sponsor** 支持卡片、三大声明入口及湖工通（MIT）开源致谢。\n- **三大声明改为在线实时同步**：隐私政策、用户协议、风险告知与免责声明现直接从官网 `huimaotech.com` 在线拉取并以原生界面排版展示，支持手动刷新与断网重试。\n- **修复首次启动同意声明后卡在课表页的 Bug**：首次同意三大声明后现直接正常进入主页，课表页与统一认证页均可顺畅返回，不再出现退不出来的问题。\n- **修复「打开易校园 App」一键跳转**：修正易校园真实 Android 包名（`cn.com.yunma.school.app`），并补齐 Android 11+ 应用拉起可见性声明，点击即可直接唤起手机上的易校园。\n- **咕咚智能 openId 小白教程全面重构**：延续常院通 Material 3 Expressive 视觉风格，仿照湖工通充电教程结构完善「开始前准备 → 本地工作模式提醒 → 一键复制小程序短链 → 8 步详细教程 → 常见问题 → 底部固定操作栏」；AI 提示词采用本机 `Python + mitmproxy`（阿里云 pip 镜像）自动监听、提取 `openid` 与结束恢复代理/清理临时证书的标准流程。\n\n### 技术细节\n- **关于页与配置**：新增 `src/app/about.tsx`，在 `src/config.ts` 新增 `OFFICIAL_WEBSITE_URL`、`SPONSOR_URL` 与 `UPSTREAM_HUGONGTONG_URL`；于 `src/app/(tabs)/profile.tsx` 挂载「关于常院通」入口。\n- **在线声明解析（`src/services/legal.ts`）**：彻底移除 `src/constants/legal.ts` 内置硬编码正文，直接拉取 `huimaotech.com/zh-cn/privacy/changyuantong*.html` 并原生解析 `<main class=\"policy-document\">` 内的标题、版本元信息、导语与各 `<section>` 正文，配合内存与 `AsyncStorage` 缓存及错误重试，全程零 WebView；同步改造 `src/app/legal.tsx` 与 `src/components/AgreementModal.tsx`。\n- **启动与返回导航修复**：`src/app/index.tsx` 同意声明后直接重定向至 `/(tabs)/today`；`src/app/hbeu-login.tsx` 的 `setupMode` 完成/跳过改回 `/(tabs)/today`；`src/app/timetable.tsx` 返回按钮增加 `router.canGoBack()` 兜底回主页。\n- **Android 11+ 外部应用拉起**：新增 Expo 配置插件 `plugins/with-android-queries.js` 并注册至 `app.json`，在 `AndroidManifest.xml` 中写入 `<queries>` 包名（`cn.com.yunma.school.app`、`com.tencent.mm`、`com.eg.android.AlipayGphone` 及主流地图包名）与 `alipays`/`weixin` Scheme；`src/components/HotWaterPanel.tsx` 修正易校园默认包名并自动迁移旧缓存值 `com.newcapec.mobile.ncp`，优先使用标准 `ACTION_MAIN` / `CATEGORY_LAUNCHER` Intent URI 唤起。\n- **教程页与发布规范**：参照 `washpayer-token-guide.tsx` 重构 `src/app/gudong-openid-guide.tsx`（含本地工作模式 + `mitmproxy` + 阿里云镜像自动抓包 Prompt，严格仅查看 `wxhttps.cootoo.com` 的 `getAppletOpenID`），并新增 `docs/releases/TEMPLATE.md` 固化「更新内容 + 技术细节」双板块 Release Note 模板。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.1",
+  "published_at": "2026-12-29T20:53:01Z",
   "prerelease": false,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.1.0.apk",
-      "size": 72165192,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.0/changyuantong-1.1.0.apk",
-      "digest": "sha256:939022507076caf24291603669d565875dc4404ce371a7a497cc406f996f292b"
+      "name": "changyuantong-1.1.1.apk",
+      "size": 72947584,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.1/changyuantong-1.1.1.apk",
+      "digest": "sha256:cad5ae67801111574821939db1be3fe3165b46cd4c7fe32ca70f558812fbdc9b"
     }
   ]
 }
