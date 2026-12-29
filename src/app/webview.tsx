@@ -607,6 +607,67 @@ function parseIntentDeepLink(target: string): string | null {
   return null
 }
 
+function buildChargePrefillScript(rawPrefill: string): string {
+  if (!rawPrefill) return ''
+  return `(function(){
+  try {
+    if (window.__cytChargePrefillDone) return;
+    var cfg = ${JSON.stringify(rawPrefill)};
+    var payload = JSON.parse(cfg);
+    if (!payload || !payload.params) return;
+    var attempts = 0;
+    function findPaysVm() {
+      var nodes = document.querySelectorAll('*');
+      for (var i = 0; i < nodes.length; i++) {
+        var vm = nodes[i] && nodes[i].__vue__;
+        if (vm && vm.$options && vm.$options.name === 'Pays' && vm.feeitem && vm.feeitem.feeitemid) {
+          return vm;
+        }
+      }
+      return null;
+    }
+    function apply() {
+      if (window.__cytChargePrefillDone) return true;
+      var host = (window.location.hostname || '').toLowerCase();
+      if (host !== 'ykt.changdecollege.cn') return false;
+      var vm = findPaysVm();
+      if (!vm) return false;
+      window.__cytChargePrefillDone = true;
+      try {
+        var trail = Array.isArray(payload.trail) ? payload.trail : [];
+        var sceneData = trail.map(function(item){
+          return { key: item.code, id: item.value, name: item.label };
+        });
+        var dataStr = sceneData.map(function(item){ return item.name; }).join(' ');
+        if (vm.$set && vm.sceneinfo && sceneData.length > 0) {
+          vm.$set(vm.sceneinfo, 'data', sceneData);
+          vm.$set(vm.sceneinfo, 'dataStr', dataStr);
+        }
+        var feeId = Number(payload.feeItemId || vm.feeitem.feeitemid || 0);
+        var levelCount = Number(payload.queryLevel || Object.keys(payload.params).length || 3);
+        var nextParams = { feeitemid: feeId, type: 'IEC', level: levelCount };
+        Object.keys(payload.params).forEach(function(k){
+          nextParams[k] = payload.params[k];
+        });
+        vm.bindBatteryParams = Object.assign({}, nextParams);
+        vm.batteryParams = Object.assign({}, nextParams);
+        if (typeof vm.changeSceneInfo === 'function') {
+          vm.changeSceneInfo(false);
+        } else if (typeof vm.getBatteryData === 'function') {
+          vm.getBatteryData(nextParams);
+        }
+      } catch (e) {}
+      return true;
+    }
+    var timer = setInterval(function(){
+      attempts++;
+      if (apply() || attempts >= 40) clearInterval(timer);
+    }, 350);
+    setTimeout(apply, 200);
+  } catch (e) {}
+})();true;`
+}
+
 export default function WebViewScreen() {
   const params = useLocalSearchParams<{
     url?: string
@@ -622,6 +683,7 @@ export default function WebViewScreen() {
     afterTokenGeo?: string
     jwxtTarget?: string
     extractTimetable?: string
+    chargePrefill?: string
   }>()
   const rawParam = typeof params.url === 'string' ? params.url : ''
   const url = /^https?%3A/i.test(rawParam) ? decodeURIComponent(rawParam) : rawParam
@@ -637,6 +699,7 @@ export default function WebViewScreen() {
   const afterTokenGeo = params.afterTokenGeo === '1'
   const jwxtTarget = typeof params.jwxtTarget === 'string' ? params.jwxtTarget : ''
   const extractTimetable = params.extractTimetable === '1'
+  const chargePrefill = typeof params.chargePrefill === 'string' ? params.chargePrefill : ''
   const wantsLocation = params.geo === '1' || title.includes('请假')
   const insets = useSafeAreaInsets()
   const { applyEhallTimetable } = useApp()
@@ -682,11 +745,16 @@ export default function WebViewScreen() {
     [chargeToken],
   )
 
+  const chargePrefillScript = useMemo(
+    () => buildChargePrefillScript(chargePrefill),
+    [chargePrefill],
+  )
+
   const pageJs = useMemo(() => {
     const paymentJs = `${wantsLocation ? `${GEO_WARMUP_JS}\n${XGXT_MAP_GEO_JS}\n` : ''}${autoPay ? `${AUTO_PAY_JS}\n` : ''}${payMode ? `${payCookieScript}\n${PAY_ERROR_HOOK_JS}\n` : ''}`
     if (paySession && !autoPay) return paymentJs
-    return `${LIBSP_BOOTSTRAP_JS}\n${paymentJs}${XGXT_DONE_GUARD_JS}\n${HBEU_TOKEN_HOOK_JS}\n${EHALL_SYNC_JS}`
-  }, [autoPay, paySession, payMode, payCookieScript, wantsLocation])
+    return `${LIBSP_BOOTSTRAP_JS}\n${paymentJs}${XGXT_DONE_GUARD_JS}\n${HBEU_TOKEN_HOOK_JS}\n${EHALL_SYNC_JS}${chargePrefillScript ? `\n${chargePrefillScript}` : ''}`
+  }, [autoPay, paySession, payMode, payCookieScript, wantsLocation, chargePrefillScript])
 
   const clearLoadTimer = useCallback(() => {
     if (loadTimer.current) {

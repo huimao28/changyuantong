@@ -228,7 +228,7 @@ async function hbeuRaw(
     Referer: `${HBEU_BASE}/plat/`,
     'User-Agent': UA,
   }
-  if (path.startsWith('/charge/')) {
+  if (path.startsWith('/charge/') || path.startsWith('/blade-pay/')) {
     headers.Authorization = 'Basic Y2hhcmdlOmNoYXJnZV9zZWNyZXQ='
     headers.Referer = `${HBEU_BASE}/charge-app/`
   }
@@ -377,6 +377,16 @@ export interface ChargeArea {
 let cachedChargeFeeItemId = ''
 let cachedChargeFeeItems: ChargeFeeItem[] = []
 let cachedChargePageUrl = ''
+
+export function getChargePayPageUrl(feeItemId?: string | null, token?: string | null): string {
+  const id = (feeItemId || cachedChargeFeeItemId || '').trim()
+  if (id) {
+    const qs = new URLSearchParams({ name: 'pays', id })
+    if (token) qs.set('synjones-auth', token)
+    return `${HBEU_BASE}/charge-app/?${qs.toString()}`
+  }
+  return getCachedChargePageUrl(token)
+}
 
 export function getCachedChargePageUrl(token?: string | null): string {
   if (cachedChargePageUrl) {
@@ -585,6 +595,7 @@ export interface ElectricityInfo {
   unit?: string
   showData?: Record<string, string>
   tipInfo?: string
+  rawData?: Record<string, unknown>
 }
 
 function stripHtmlTags(text: string): string {
@@ -653,7 +664,7 @@ export async function queryElectricity(
     map?: {
       surplusCharge?: string | number
       showData?: unknown
-      data?: {
+      data?: Record<string, unknown> & {
         allAmp?: string | number
         usedAmp?: string | number
         room_id?: string
@@ -706,6 +717,277 @@ export async function queryElectricity(
     unit: unit || undefined,
     showData: Object.keys(showData).length > 0 ? showData : undefined,
     tipInfo,
+    rawData: map.data && typeof map.data === 'object' ? { ...map.data } : undefined,
+  }
+}
+
+/** 将绑定的宿舍房间同步绑定到新中新缴费平台，网页/微信端打开时也可自动预填 */
+export async function bindChargeScene(
+  session: HbeuSession,
+  feeItemId: string,
+  trail: { code: string; value: string; label: string }[],
+): Promise<void> {
+  if (!feeItemId || !trail.length) return
+  const sceneinfo = trail.map((t) => `${t.code}:${t.value}#$#${t.label}`).join(';')
+  try {
+    await hbeuRaw(session, '/charge/sceneBind/add', {
+      method: 'POST',
+      json: { feeitemid: Number(feeItemId) || feeItemId, sceneinfo },
+    })
+  } catch {
+    /* 部分缴费项目不支持服务端绑定时静默忽略 */
+  }
+}
+
+export interface ChargePayMethod {
+  payid: number
+  code: string
+  name: string
+  nopassword: number
+  remark?: string
+}
+
+export interface ChargeCardPayPrep {
+  accountno: string
+  ccctype?: string
+  balance?: number
+  uuid?: string
+  keys?: string[]
+}
+
+export interface ChargePaySubmitResult {
+  done: boolean
+  webUrl?: string
+  payHtml?: string
+  message?: string
+}
+
+/** 取消未支付的旧缴费订单（新中新限制同一时间只能有一笔待支付订单） */
+export async function cancelPendingChargeOrders(session: HbeuSession): Promise<void> {
+  try {
+    const json = (await hbeuRaw(session, '/charge/order/personal_data', {
+      query: { status: 0 },
+    })) as { orderList?: { orderid?: string }[] }
+    const list = Array.isArray(json.orderList) ? json.orderList : []
+    for (const item of list) {
+      if (item.orderid) {
+        await hbeuRaw(session, '/charge/order/deleteOrder', {
+          method: 'POST',
+          form: { orderid: item.orderid },
+        }).catch(() => undefined)
+      }
+    }
+  } catch {
+    /* 忽略清理异常 */
+  }
+}
+
+/** 原生创建水电充值订单（paystep = 0） */
+export async function createChargeOrder(
+  session: HbeuSession,
+  options: {
+    feeItemId: string
+    amountYuan: number
+    roomSummary?: string
+    rawData?: Record<string, unknown>
+  },
+): Promise<{ orderid: string }> {
+  const payloadData: Record<string, unknown> = { ...(options.rawData ?? {}) }
+  if (options.roomSummary && !payloadData.myCustomInfo) {
+    payloadData.myCustomInfo = `房间：${options.roomSummary}`
+  }
+  const form: Record<string, string> = {
+    feeitemid: options.feeItemId,
+    tranamt: String(options.amountYuan),
+    flag: 'choose',
+    source: 'app',
+    paystep: '0',
+    abstracts: '',
+  }
+  if (Object.keys(payloadData).length > 0) {
+    form.third_party = JSON.stringify(payloadData)
+  }
+  const json = (await hbeuRaw(session, '/blade-pay/pay', {
+    method: 'POST',
+    form,
+  })) as { data?: { orderid?: string }; msg?: string; message?: string }
+  const orderid = asText(json.data?.orderid)
+  if (!orderid) {
+    throw new HbeuError(json.msg || json.message || '未能创建缴费订单，请稍后重试。')
+  }
+  return { orderid }
+}
+
+/** 查询订单可用的支付方式列表 */
+export async function fetchChargePayInfo(
+  session: HbeuSession,
+  orderid: string,
+): Promise<{ payList: ChargePayMethod[]; order?: Record<string, unknown> }> {
+  const json = (await hbeuRaw(session, '/charge/pay/getpayinfo', {
+    query: { orderid },
+  })) as {
+    order?: Record<string, unknown>
+    payList?: {
+      payid?: number | string
+      code?: string
+      name?: string
+      payname?: string
+      nopassword?: number | string
+      remark?: string
+    }[]
+  }
+  const payList: ChargePayMethod[] = (Array.isArray(json.payList) ? json.payList : [])
+    .map((p) => ({
+      payid: Number(p.payid ?? 0),
+      code: asText(p.code).toUpperCase(),
+      name: asText(p.name ?? p.payname ?? p.code) || '在线支付',
+      nopassword: Number(p.nopassword ?? 0),
+      remark: asText(p.remark) || undefined,
+    }))
+    .filter((p) => p.payid > 0 && Boolean(p.code))
+  return { payList, order: json.order }
+}
+
+function extractPasswordMap(raw: unknown): { uuid?: string; keys?: string[] } {
+  if (!raw || typeof raw !== 'object') return {}
+  for (const [uuid, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (Array.isArray(val) && val.length >= 10) {
+      return { uuid, keys: val.map((item) => String(item)) }
+    }
+  }
+  return {}
+}
+
+/** 预取校园卡/账户余额支付所需的账号与安全键盘映射表 */
+export async function prepareChargeCardPay(
+  session: HbeuSession,
+  options: { orderid: string; paytype: string; paytypeid: number },
+): Promise<ChargeCardPayPrep> {
+  const baseForm: Record<string, string> = {
+    orderid: options.orderid,
+    paystep: '2',
+    paytype: options.paytype,
+    paytypeid: String(options.paytypeid),
+  }
+  const step1 = (await hbeuRaw(session, '/blade-pay/pay', {
+    method: 'POST',
+    form: baseForm,
+  })) as { data?: unknown }
+
+  let accountno = ''
+  let ccctype: string | undefined
+  let balance: number | undefined
+  let pwdInfo = extractPasswordMap((step1.data as Record<string, unknown> | undefined)?.passwordMap)
+
+  const rawData = step1.data
+  if (Array.isArray(rawData) && rawData.length > 0) {
+    const first = rawData[0] as string | { accountno?: string }
+    accountno = typeof first === 'string' ? first : asText(first?.accountno)
+  } else if (rawData && typeof rawData === 'object') {
+    const obj = rawData as Record<string, unknown>
+    if (Array.isArray(obj.accountno) && obj.accountno.length > 0) {
+      const first = obj.accountno[0] as string | { accountno?: string }
+      accountno = typeof first === 'string' ? first : asText(first?.accountno)
+    } else if (typeof obj.accountno === 'string' || typeof obj.accountno === 'number') {
+      accountno = asText(obj.accountno)
+    }
+  }
+
+  if (accountno && (!pwdInfo.uuid || options.paytype.startsWith('ACCOUNT'))) {
+    const step2 = (await hbeuRaw(session, '/blade-pay/pay', {
+      method: 'POST',
+      form: { ...baseForm, accountno },
+    })) as {
+      data?: {
+        accountno?: string
+        ccctype?: { ccctype?: string; balance?: number }[]
+        passwordMap?: Record<string, unknown>
+      }
+    }
+    if (step2.data?.accountno) accountno = asText(step2.data.accountno)
+    if (Array.isArray(step2.data?.ccctype) && step2.data.ccctype.length > 0) {
+      ccctype = asText(step2.data.ccctype[0].ccctype) || undefined
+      const bal = Number(step2.data.ccctype[0].balance)
+      if (Number.isFinite(bal)) balance = bal
+    }
+    const nextPwd = extractPasswordMap(step2.data?.passwordMap)
+    if (nextPwd.uuid) pwdInfo = nextPwd
+  }
+
+  return {
+    accountno,
+    ccctype,
+    balance,
+    uuid: pwdInfo.uuid,
+    keys: pwdInfo.keys,
+  }
+}
+
+/** 原生提交支付（支持一卡通密码/免密直付，以及返回支付宝/第三方跳转链接） */
+export async function submitChargePay(
+  session: HbeuSession,
+  options: {
+    orderid: string
+    paytype: string
+    paytypeid: number
+    accountno?: string
+    ccctype?: string
+    rawPassword?: string
+    passwordUuid?: string
+    passwordKeys?: string[]
+  },
+): Promise<ChargePaySubmitResult> {
+  const form: Record<string, string> = {
+    orderid: options.orderid,
+    paystep: '2',
+    paytype: options.paytype,
+    paytypeid: String(options.paytypeid),
+    isWX: '0',
+  }
+  if (options.accountno) form.accountno = options.accountno
+  if (options.ccctype) form.ccctype = options.ccctype
+  if (options.rawPassword) {
+    const digits = options.rawPassword.trim()
+    if (options.passwordKeys && options.passwordKeys.length >= 10) {
+      const encoded = digits
+        .split('')
+        .map((ch) => {
+          const idx = options.passwordKeys!.findIndex((k) => String(k) === ch)
+          return idx >= 0 ? String(idx) : ch
+        })
+        .join('')
+      form.password = encoded
+    } else {
+      form.password = digits
+    }
+    if (options.passwordUuid) form.uuid = options.passwordUuid
+  }
+
+  const json = (await hbeuRaw(session, '/blade-pay/pay', {
+    method: 'POST',
+    form,
+  })) as {
+    code?: number
+    msg?: string
+    message?: string
+    data?: {
+      webUrl?: string
+      paysubmit?: string
+      redirect_url?: string
+      orderid?: string
+      status?: number
+    }
+  }
+
+  if (json.data?.webUrl) {
+    return { done: false, webUrl: json.data.webUrl }
+  }
+  if (json.data?.paysubmit) {
+    return { done: false, payHtml: json.data.paysubmit }
+  }
+  return {
+    done: true,
+    message: json.msg || json.message || '支付成功',
   }
 }
 

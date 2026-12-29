@@ -1,3 +1,9 @@
+export interface ElecTrailStep {
+  code: string
+  value: string
+  label: string
+}
+
 export interface ElecRoom {
   xiaoqu: string
   xiaoquName: string
@@ -9,6 +15,7 @@ export interface ElecRoom {
   feeItemName?: string
   queryParams?: Record<string, string>
   queryLevel?: number
+  roomTrail?: ElecTrailStep[]
 }
 
 export interface ElecData {
@@ -19,6 +26,7 @@ export interface ElecData {
   unit?: string
   showData?: Record<string, string>
   tipInfo?: string
+  rawData?: Record<string, unknown>
 }
 
 export type ElecMeterKind = 'ac' | 'light' | 'general'
@@ -73,8 +81,23 @@ export function isValidElecRoom(room: Partial<ElecRoom> | null | undefined): roo
   return Boolean(cleanStr(room.xiaoqu) && cleanStr(room.loudong) && cleanStr(room.room))
 }
 
+function cleanRoomTrail(raw: unknown): ElecTrailStep[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: ElecTrailStep[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const code = cleanStr(rec.code, 48)
+    const value = typeof rec.value === 'number' ? String(rec.value) : cleanStr(rec.value, 96)
+    const label = cleanStr(rec.label, 64) || value
+    if (code && value) out.push({ code, value, label })
+  }
+  return out.length > 0 ? out : undefined
+}
+
 export function normalizeElecRoom(room: Partial<ElecRoom>): ElecRoom {
   const queryParams = cleanQueryParams(room.queryParams)
+  const roomTrail = cleanRoomTrail(room.roomTrail)
   const feeItemId = cleanStr(room.feeItemId, 32)
   const feeItemName = cleanStr(room.feeItemName, 48)
   const queryLevel =
@@ -92,6 +115,7 @@ export function normalizeElecRoom(room: Partial<ElecRoom>): ElecRoom {
     ...(feeItemName ? { feeItemName } : null),
     ...(queryParams ? { queryParams } : null),
     ...(queryLevel ? { queryLevel } : null),
+    ...(roomTrail ? { roomTrail } : null),
   }
 }
 
@@ -244,6 +268,7 @@ export function elecRoomFromMeter(meter: ElecMeter | null | undefined): ElecRoom
     ...(meter.feeItemName ? { feeItemName: meter.feeItemName } : null),
     ...(meter.queryParams ? { queryParams: meter.queryParams } : null),
     ...(meter.queryLevel ? { queryLevel: meter.queryLevel } : null),
+    ...(meter.roomTrail ? { roomTrail: meter.roomTrail } : null),
   }
 }
 
