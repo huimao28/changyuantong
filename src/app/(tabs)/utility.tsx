@@ -55,11 +55,28 @@ function openWeb(url: string, title: string, extra?: Record<string, string>) {
 }
 
 function parseTurnoverYuan(item: Record<string, unknown>): number | null {
-  const raw =
-    item.tranamt ?? item.amount ?? item.money ?? item.transAmt ?? item.txamt
+  const hasTranamt = item.tranamt !== undefined && item.tranamt !== null && item.tranamt !== ''
+  const raw = hasTranamt
+    ? item.tranamt
+    : (item.amount ?? item.money ?? item.transAmt ?? item.txamt)
   const num = Number(raw)
   if (!Number.isFinite(num)) return null
-  return Math.abs(num) >= 100 && Number.isInteger(num) ? num / 100 : num
+  const absYuan = hasTranamt
+    ? Math.abs(num) / 100
+    : Math.abs(num) >= 100 && Number.isInteger(num)
+      ? Math.abs(num) / 100
+      : Math.abs(num)
+
+  // 新中新账单接口 tranamt 恒为正数（单位：分），收支方向由 typeFrom 决定：'1' 为收入/充值，'2' 为支出
+  const typeFrom = item.typeFrom ?? item.type_from
+  if (typeFrom !== undefined && typeFrom !== null && String(typeFrom).trim() !== '') {
+    const isIncome = String(typeFrom).trim() === '1'
+    return isIncome ? absYuan : -absYuan
+  }
+  if (num < 0) return -absYuan
+  const desc = String(item.resume ?? item.tranname ?? item.mercname ?? '')
+  const looksIncome = /充值|退款|补贴|补助|转入|冲正|圈存/.test(desc) && !/代扣|缴费|消费/.test(desc)
+  return looksIncome ? absYuan : -absYuan
 }
 
 function formatTurnoverAmount(item: Record<string, unknown>): string {
