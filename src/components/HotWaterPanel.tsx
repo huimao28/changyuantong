@@ -78,23 +78,8 @@ async function launchExternalApp(options: {
     }
   }
   if (Platform.OS === 'android' && packageName) {
-    const intentUris = [
-      `intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${packageName};end`,
-      `intent://#Intent;package=${packageName};end`,
-    ]
-    for (const uri of intentUris) {
-      try {
-        await Linking.openURL(uri)
-        return
-      } catch {
-        /* 尝试下一个拉起方式 */
-      }
-    }
     try {
-      await IntentLauncher.startActivityAsync('android.intent.action.MAIN', {
-        packageName,
-        category: 'android.intent.category.LAUNCHER',
-      })
+      IntentLauncher.openApplication(packageName)
       return
     } catch {
       /* 尝试兜底地址 */
