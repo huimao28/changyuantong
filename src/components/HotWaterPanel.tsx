@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Clipboard from 'expo-clipboard'
 import * as IntentLauncher from 'expo-intent-launcher'
 import { router } from 'expo-router'
 import {
   Droplets,
   ExternalLink,
   Flame,
-  ScanLine,
+  KeyRound,
+  MessageCircle,
   Smartphone,
   Sparkles,
   WashingMachine,
@@ -24,9 +26,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { appAlert } from './AppDialog'
 import { GlassSurface, PaperSectionHeader } from './PaperUI'
 import { PressableScale } from './PressableScale'
+import { showToast } from './Toast'
 import { Sheet } from './ui'
 import {
+  buildLaundryWechatScheme,
+  LAUNDRY_WECHAT_APP_ID,
   LAUNDRY_WECHAT_NAME,
+  LAUNDRY_WECHAT_ORIGINAL_ID,
   QINGNING_ALIPAY_APP_ID,
   QINGNING_ALIPAY_SCHEME,
   QINGNING_FALLBACK_URL,
@@ -168,6 +174,47 @@ export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {})
     })
   }
 
+  const openLaundryWechat = async () => {
+    const target = config.laundryTarget.trim()
+    if (target) {
+      if (/^https?:\/\//i.test(target) || /^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+        void launchExternalApp({
+          label: config.laundryLabel,
+          scheme: target,
+          fallbackUrl: /^https?:\/\//i.test(target) ? target : undefined,
+        })
+        return
+      }
+      void launchExternalApp({
+        label: config.laundryLabel,
+        packageName: target,
+      })
+      return
+    }
+    const copyText = config.laundryShortLink.trim() || LAUNDRY_WECHAT_NAME
+    await Clipboard.setStringAsync(copyText).catch(() => undefined)
+    showToast(
+      config.laundryShortLink.trim()
+        ? '已复制净享洗衣小程序短链，正在打开微信…'
+        : '已复制「净享洗衣」，正在打开微信搜索进入…',
+    )
+    await launchExternalApp({
+      label: '微信',
+      scheme: 'weixin://',
+      packageName: 'com.tencent.mm',
+    })
+  }
+
+  const tryLaundryScheme = async () => {
+    const copyText = config.laundryShortLink.trim() || LAUNDRY_WECHAT_NAME
+    await Clipboard.setStringAsync(copyText).catch(() => undefined)
+    try {
+      await Linking.openURL(buildLaundryWechatScheme())
+    } catch {
+      await openLaundryWechat()
+    }
+  }
+
   const body = (
     <>
       <PaperSectionHeader
@@ -241,29 +288,31 @@ export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {})
             <WashingMachine size={21} color={colors.sky} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>净享智能洗衣 · 原生直连</Text>
+            <Text style={styles.cardTitle}>{config.laundryLabel} · 微信小程序</Text>
             <Text style={styles.cardSub}>
-              楼栋设备查询 · 扫码启停 · 余额/校园卡支付 · 订单记录
+              {LAUNDRY_WECHAT_APP_ID} · {LAUNDRY_WECHAT_ORIGINAL_ID}
             </Text>
           </View>
         </View>
         <Text style={styles.cardDesc}>
-          原生直调净享后端接口，无需跳转微信小程序即可查看空闲洗衣机、扫码选择模式并以余额或校园卡启动（余额不足请前往微信小程序充值）。
+          常德学院宿舍洗衣机使用「净享智能洗衣」微信小程序。点击主按钮自动复制短链/名称并打开微信，或尝试 Scheme 直跳；也可在小程序右上角「··· → 添加到桌面」快捷使用。
         </Text>
         <View style={styles.btnRow}>
           <PressableScale
-            onPress={() => router.push('/jingxiang')}
+            onPress={() => void openLaundryWechat()}
             style={[styles.primaryBtn, { flex: 1 }]}
           >
-            <WashingMachine size={15} color={colors.onAccent} />
-            <Text style={styles.primaryBtnText}>进入净享智能洗衣</Text>
+            <MessageCircle size={15} color={colors.onAccent} />
+            <Text style={styles.primaryBtnText}>
+              {config.laundryTarget ? `打开${config.laundryLabel}` : '复制短链并打开微信'}
+            </Text>
           </PressableScale>
           <PressableScale
-            onPress={() => router.push('/jingxiang?action=scan')}
+            onPress={() => void tryLaundryScheme()}
             style={styles.secondaryBtn}
-            accessibilityLabel="扫码启动净享洗衣机"
+            accessibilityLabel="尝试 Scheme 直跳净享洗衣"
           >
-            <ScanLine size={16} color={colors.indigo} />
+            <KeyRound size={15} color={colors.indigo} />
           </PressableScale>
         </View>
       </GlassSurface>
