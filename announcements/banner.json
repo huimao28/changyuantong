@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "bnr-cyt-init",
+  "enabled": false,
+  "text": "",
+  "bgColor": "#2F5D50",
+  "textColor": "#FFFFFF",
+  "dismissible": true,
+  "publishedAt": 0
+}

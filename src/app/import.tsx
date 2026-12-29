@@ -1,0 +1,260 @@
+import { useMemo } from 'react'
+import { PressableScale } from '../components/PressableScale'
+import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import { ChevronLeft, CloudDownload, ShieldCheck, Smartphone } from 'lucide-react-native'
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useApp } from '../state/AppProvider'
+import { useTheme } from '../state/ThemeProvider'
+import { HbeuEhallForm } from '../components/JwxtForms'
+import type { ThemeColors } from '../theme'
+
+function formatTime(timestamp: number | null): string {
+  if (!timestamp) return '尚未导入'
+  const date = new Date(timestamp)
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${String(
+    date.getHours(),
+  ).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+export default function ImportScreen() {
+  const { courses, lastSyncAt } = useApp()
+  const { colors, mode } = useTheme()
+  const styles = useStyles()
+  const insets = useSafeAreaInsets()
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + 18, paddingBottom: insets.bottom + 34 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.head}>
+          <PressableScale
+            onPress={() => router.back()}
+            hitSlop={10}
+            style={styles.backButton}
+          >
+            <ChevronLeft size={21} color={colors.text} />
+          </PressableScale>
+          <View style={styles.headIcon}>
+            <CloudDownload size={23} color={colors.indigo} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>导入课表</Text>
+            <Text style={styles.subtitle}>
+              通过常德学院融合门户与校内正方教务自动提取课表
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <HbeuEhallForm />
+        </View>
+
+        <View style={styles.statusCard}>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>上次导入</Text>
+            <Text style={styles.statusValue}>{formatTime(lastSyncAt)}</Text>
+          </View>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>当前课程</Text>
+            <Text style={styles.statusValue}>{courses.length} 门</Text>
+          </View>
+          <View style={[styles.statusRow, styles.statusRowLast]}>
+            <Text style={styles.statusLabel}>导入方式</Text>
+            <Text style={styles.statusValue}>融合门户 / 正方教务</Text>
+          </View>
+        </View>
+
+        <View style={styles.stepsCard}>
+          <View style={styles.stepRow}>
+            <View style={styles.stepIndex}>
+              <Text style={styles.stepIndexText}>1</Text>
+            </View>
+            <Text style={styles.stepText}>
+              连接常德学院校园网，登录融合门户（正方统一身份认证 / 正方云扫码）
+            </Text>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.stepIndex}>
+              <Text style={styles.stepIndexText}>2</Text>
+            </View>
+            <Text style={styles.stepText}>
+              点开「打开融合门户 / 教务并提取课表」，在门户里点击进入正方教务系统，页面进入 /jwglxt 后点击右上角「提取课表」
+            </Text>
+          </View>
+          <View style={[styles.stepRow, styles.stepRowLast]}>
+            <View style={styles.stepIndex}>
+              <Text style={styles.stepIndexText}>3</Text>
+            </View>
+            <Text style={styles.stepText}>
+              首次提取成功后会自动记住校内教务地址；之后在校园网内即可一键后台刷新课表
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.note}>
+          <ShieldCheck size={13} color={colors.subtle} />
+          <Text style={styles.noteText}>
+            课表只在本地 WebView 中读取校内正方教务接口，不上传账号密码；登录态与课表数据仅保存在本机。
+          </Text>
+        </View>
+        <View style={styles.note}>
+          <Smartphone size={13} color={colors.subtle} />
+          <Text style={styles.noteText}>
+            当前不在校或未连校园网时，也可以先浏览应用或在回校后再同步整学期课表。
+          </Text>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  )
+}
+
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.background },
+    content: { paddingHorizontal: 16 },
+    head: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      marginBottom: 16,
+    },
+    backButton: {
+      width: 38,
+      height: 38,
+      marginLeft: -6,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+    },
+    headIcon: {
+      width: 44,
+      height: 44,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.indigoSoft,
+    },
+    title: {
+      color: colors.text,
+      fontSize: 22,
+      fontFamily: 'sans-serif',
+      fontWeight: '800',
+    },
+    subtitle: {
+      marginTop: 3,
+      color: colors.muted,
+      fontSize: 10,
+      fontFamily: 'sans-serif',
+      lineHeight: 15,
+    },
+    card: {
+      padding: 17,
+      borderRadius: 20,
+      backgroundColor: colors.surface,
+      boxShadow: '0px 10px 20px rgba(46,36,22,0.06)',
+    },
+    statusCard: {
+      marginTop: 12,
+      paddingHorizontal: 15,
+      paddingVertical: 7,
+      borderRadius: 17,
+      backgroundColor: colors.surface,
+    },
+    statusRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 8,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.line,
+    },
+    statusRowLast: {
+      borderBottomWidth: 0,
+    },
+    statusLabel: {
+      color: colors.muted,
+      fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
+    },
+    statusValue: {
+      color: colors.text,
+      fontSize: 10.5,
+      fontFamily: 'sans-serif-medium',
+      fontWeight: '600',
+    },
+    stepsCard: {
+      marginTop: 12,
+      paddingHorizontal: 15,
+      paddingVertical: 11,
+      borderRadius: 17,
+      backgroundColor: colors.surface,
+    },
+    stepRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      paddingVertical: 6,
+    },
+    stepRowLast: {},
+    stepIndex: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.indigoSoft,
+    },
+    stepIndexText: {
+      color: colors.indigo,
+      fontSize: 9.5,
+      fontFamily: 'sans-serif',
+      fontWeight: '800',
+    },
+    stepText: {
+      flex: 1,
+      color: colors.muted,
+      fontSize: 10,
+      fontFamily: 'sans-serif',
+      lineHeight: 15,
+    },
+    note: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      marginTop: 12,
+      paddingHorizontal: 8,
+    },
+    noteText: {
+      flex: 1,
+      color: colors.subtle,
+      fontSize: 9,
+      fontFamily: 'sans-serif-medium',
+      lineHeight: 15,
+    },
+  })
+}
+
+function useStyles() {
+  const { colors } = useTheme()
+  return useMemo(() => createStyles(colors), [colors])
+}

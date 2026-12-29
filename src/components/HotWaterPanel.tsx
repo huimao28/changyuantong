@@ -1,0 +1,435 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as IntentLauncher from 'expo-intent-launcher'
+import { router } from 'expo-router'
+import {
+  Droplets,
+  ExternalLink,
+  Flame,
+  Smartphone,
+  Sparkles,
+  WashingMachine,
+} from 'lucide-react-native'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { appAlert } from './AppDialog'
+import { GlassSurface, PaperSectionHeader } from './PaperUI'
+import { PressableScale } from './PressableScale'
+import { Sheet } from './ui'
+import {
+  QINGNING_ALIPAY_APP_ID,
+  QINGNING_ALIPAY_SCHEME,
+  QINGNING_FALLBACK_URL,
+} from '../config'
+import { useTheme } from '../state/ThemeProvider'
+import type { ThemeColors } from '../theme'
+import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
+
+const HOTWATER_CONFIG_KEY = 'cyt.hotwater.config.v1'
+
+interface HotWaterConfig {
+  yixiaoyuanPackage: string
+  yixiaoyuanScheme: string
+  laundryLabel: string
+  laundryTarget: string
+}
+
+const DEFAULT_CONFIG: HotWaterConfig = {
+  yixiaoyuanPackage: 'com.newcapec.mobile.ncp',
+  yixiaoyuanScheme: '',
+  laundryLabel: '宿舍洗衣',
+  laundryTarget: '',
+}
+
+async function launchExternalApp(options: {
+  label: string
+  scheme?: string
+  packageName?: string
+  fallbackUrl?: string
+}) {
+  const { label, scheme, packageName, fallbackUrl } = options
+  if (scheme) {
+    try {
+      const supported = await Linking.canOpenURL(scheme)
+      if (supported) {
+        await Linking.openURL(scheme)
+        return
+      }
+    } catch {
+      /* 尝试其他方式 */
+    }
+  }
+  if (Platform.OS === 'android' && packageName) {
+    try {
+      await IntentLauncher.startActivityAsync('android.intent.action.MAIN', {
+        packageName,
+        category: 'android.intent.category.LAUNCHER',
+      })
+      return
+    } catch {
+      try {
+        await Linking.openURL(`intent://#Intent;package=${packageName};end`)
+        return
+      } catch {
+        /* 尝试兜底地址 */
+      }
+    }
+  }
+  if (fallbackUrl) {
+    try {
+      await Linking.openURL(fallbackUrl)
+      return
+    } catch {
+      router.push({ pathname: '/webview', params: { url: fallbackUrl, title: label } })
+      return
+    }
+  }
+  appAlert(
+    `未检测到「${label}」`,
+    packageName
+      ? `未能直接拉起 ${label}（包名：${packageName}）。请确认手机已安装该应用，或在下方配置中修改包名 / 跳转链接。`
+      : `请先在下方设置「${label}」的应用包名或跳转链接。`,
+  )
+}
+
+export function HotWaterPanel() {
+  const { colors } = useTheme()
+  const styles = useStyles()
+  const insets = useSafeAreaInsets()
+  const [config, setConfig] = useState<HotWaterConfig>(DEFAULT_CONFIG)
+  const [editOpen, setEditOpen] = useState(false)
+  const [draft, setDraft] = useState<HotWaterConfig>(DEFAULT_CONFIG)
+
+  useEffect(() => {
+    let active = true
+    void AsyncStorage.getItem(HOTWATER_CONFIG_KEY).then((raw) => {
+      if (!active || !raw) return
+      try {
+        const parsed = JSON.parse(raw) as Partial<HotWaterConfig>
+        const next: HotWaterConfig = {
+          yixiaoyuanPackage: parsed.yixiaoyuanPackage?.trim() || DEFAULT_CONFIG.yixiaoyuanPackage,
+          yixiaoyuanScheme: parsed.yixiaoyuanScheme?.trim() || '',
+          laundryLabel: parsed.laundryLabel?.trim() || DEFAULT_CONFIG.laundryLabel,
+          laundryTarget: parsed.laundryTarget?.trim() || '',
+        }
+        setConfig(next)
+        setDraft(next)
+      } catch {
+        /* 忽略损坏配置 */
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const saveConfig = useCallback(() => {
+    const next: HotWaterConfig = {
+      yixiaoyuanPackage: draft.yixiaoyuanPackage.trim() || DEFAULT_CONFIG.yixiaoyuanPackage,
+      yixiaoyuanScheme: draft.yixiaoyuanScheme.trim(),
+      laundryLabel: draft.laundryLabel.trim() || DEFAULT_CONFIG.laundryLabel,
+      laundryTarget: draft.laundryTarget.trim(),
+    }
+    setConfig(next)
+    void AsyncStorage.setItem(HOTWATER_CONFIG_KEY, JSON.stringify(next)).catch(() => undefined)
+    setEditOpen(false)
+  }, [draft])
+
+  const openYixiaoyuan = () => {
+    void launchExternalApp({
+      label: '易校园',
+      scheme: config.yixiaoyuanScheme || undefined,
+      packageName: config.yixiaoyuanPackage,
+    })
+  }
+
+  const openQingningAlipay = () => {
+    void launchExternalApp({
+      label: '青柠生活',
+      scheme: QINGNING_ALIPAY_SCHEME,
+      fallbackUrl: QINGNING_FALLBACK_URL,
+    })
+  }
+
+  const openLaundryShortcut = () => {
+    const target = config.laundryTarget.trim()
+    if (!target) {
+      setDraft(config)
+      setEditOpen(true)
+      return
+    }
+    if (/^https?:\/\//i.test(target) || /^[a-z][a-z0-9+.-]*:\/\//i.test(target)) {
+      void launchExternalApp({
+        label: config.laundryLabel,
+        scheme: target,
+        fallbackUrl: /^https?:\/\//i.test(target) ? target : undefined,
+      })
+      return
+    }
+    void launchExternalApp({
+      label: config.laundryLabel,
+      packageName: target,
+    })
+  }
+
+  return (
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: Math.max(insets.bottom, 12) + 104 },
+      ]}
+    >
+      <PaperSectionHeader
+        title="宿舍热水"
+        note="启动配置"
+        onPress={() => {
+          setDraft(config)
+          setEditOpen(true)
+        }}
+      />
+
+      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
+            <Flame size={22} color={colors.indigo} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>易校园 · 宿舍热水</Text>
+            <Text style={styles.cardSub}>常德学院热水独立 App · 一键拉起</Text>
+          </View>
+        </View>
+        <Text style={styles.cardDesc}>
+          宿舍热水由「易校园」独立管理与扣费。点击下方按钮可直接从常院通唤起手机上的易校园 App，免去桌面翻找。
+        </Text>
+        <PressableScale onPress={openYixiaoyuan} style={styles.primaryBtn}>
+          <Smartphone size={16} color={colors.onAccent} />
+          <Text style={styles.primaryBtnText}>打开易校园 App</Text>
+        </PressableScale>
+      </GlassSurface>
+
+      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBox, { backgroundColor: colors.amber + '22' }]}>
+            <Droplets size={22} color={colors.amber} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>青柠生活 · 支付宝小程序</Text>
+            <Text style={styles.cardSub}>AppID {QINGNING_ALIPAY_APP_ID} · 支付宝直达</Text>
+          </View>
+        </View>
+        <Text style={styles.cardDesc}>
+          一键唤起支付宝直达「青柠生活」校园生活小程序，未安装支付宝时自动在浏览器打开兜底链接。
+        </Text>
+        <View style={styles.btnRow}>
+          <PressableScale onPress={openQingningAlipay} style={[styles.primaryBtn, { flex: 1 }]}>
+            <Sparkles size={15} color={colors.onAccent} />
+            <Text style={styles.primaryBtnText}>支付宝打开青柠生活</Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() =>
+              router.push({
+                pathname: '/webview',
+                params: { url: QINGNING_FALLBACK_URL, title: '青柠生活' },
+              })
+            }
+            style={styles.secondaryBtn}
+          >
+            <ExternalLink size={15} color={colors.indigo} />
+          </PressableScale>
+        </View>
+      </GlassSurface>
+
+      <PaperSectionHeader title="宿舍洗衣（独立入口）" style={{ marginTop: 18 }} />
+
+      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
+        <View style={styles.cardHeader}>
+          <View style={[styles.iconBox, { backgroundColor: colors.skySoft }]}>
+            <WashingMachine size={21} color={colors.sky} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardTitle}>{config.laundryLabel}</Text>
+            <Text style={styles.cardSub}>
+              {config.laundryTarget ? '已配置快捷入口' : '常院洗衣机为独立平台，可自定义快捷直达'}
+            </Text>
+          </View>
+        </View>
+        <PressableScale onPress={openLaundryShortcut} style={styles.outlineBtn}>
+          <Text style={styles.outlineBtnText}>
+            {config.laundryTarget ? `打开${config.laundryLabel}` : '配置洗衣机 App 包名或小程序链接'}
+          </Text>
+        </PressableScale>
+      </GlassSurface>
+
+      <Sheet visible={editOpen} onClose={() => setEditOpen(false)} title="快捷启动配置">
+        <View style={styles.sheetBody}>
+          <Text style={styles.fieldLabel}>易校园 Android 包名</Text>
+          <TextInput
+            value={draft.yixiaoyuanPackage}
+            onChangeText={(text) => setDraft((prev) => ({ ...prev, yixiaoyuanPackage: text }))}
+            placeholder="com.newcapec.mobile.ncp"
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          <Text style={styles.fieldLabel}>易校园自定义 URL Scheme（可选）</Text>
+          <TextInput
+            value={draft.yixiaoyuanScheme}
+            onChangeText={(text) => setDraft((prev) => ({ ...prev, yixiaoyuanScheme: text }))}
+            placeholder="留空则按 Android 包名启动"
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          <Text style={styles.fieldLabel}>洗衣机快捷入口（包名或链接，可选）</Text>
+          <TextInput
+            value={draft.laundryTarget}
+            onChangeText={(text) => setDraft((prev) => ({ ...prev, laundryTarget: text }))}
+            placeholder="例如 alipays://... 或 App 包名"
+            placeholderTextColor={colors.subtle}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          <PressableScale onPress={saveConfig} style={styles.primaryBtn}>
+            <Text style={styles.primaryBtnText}>保存配置</Text>
+          </PressableScale>
+        </View>
+      </Sheet>
+    </ScrollView>
+  )
+}
+
+function createStyles(colors: ThemeColors) {
+  return StyleSheet.create({
+    content: { paddingHorizontal: 16, paddingTop: 12 },
+    configChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.indigoSoft,
+    },
+    configChipText: {
+      color: colors.indigo,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    card: {
+      borderRadius: 20,
+      marginBottom: 12,
+    },
+    cardInner: {
+      padding: 16,
+    },
+    cardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    iconBox: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cardTitle: {
+      color: colors.text,
+      fontSize: 15.5,
+      fontFamily: PAPER_SERIF_FONT,
+      fontWeight: '700',
+    },
+    cardSub: {
+      marginTop: 2,
+      color: colors.muted,
+      fontSize: 11,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    cardDesc: {
+      marginTop: 11,
+      color: colors.muted,
+      fontSize: 12,
+      lineHeight: 18.5,
+      fontFamily: PAPER_BODY_FONT,
+    },
+    btnRow: {
+      marginTop: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    primaryBtn: {
+      marginTop: 14,
+      height: 44,
+      borderRadius: 13,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 7,
+      backgroundColor: colors.indigo,
+    },
+    primaryBtnText: {
+      color: colors.onAccent,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    secondaryBtn: {
+      marginTop: 14,
+      width: 44,
+      height: 44,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.indigoSoft,
+    },
+    outlineBtn: {
+      marginTop: 12,
+      height: 42,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceAlt,
+    },
+    outlineBtnText: {
+      color: colors.text,
+      fontSize: 12.5,
+      fontWeight: '600',
+    },
+    sheetBody: {
+      paddingBottom: 14,
+    },
+    fieldLabel: {
+      marginTop: 10,
+      marginBottom: 6,
+      color: colors.muted,
+      fontSize: 11.5,
+      fontWeight: '600',
+    },
+    input: {
+      height: 42,
+      borderRadius: 11,
+      paddingHorizontal: 12,
+      backgroundColor: colors.surfaceAlt,
+      color: colors.text,
+      fontSize: 12.5,
+    },
+  })
+}
+
+function useStyles() {
+  const { colors } = useTheme()
+  return useMemo(() => createStyles(colors), [colors])
+}

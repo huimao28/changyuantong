@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "ann-cyt-init",
+  "enabled": false,
+  "title": "欢迎使用常院通",
+  "titleSize": 20,
+  "titleBold": true,
+  "titleItalic": false,
+  "titleColor": "",
+  "content": "常院通为常德学院非官方校园生活辅助工具。",
+  "publishedAt": 0,
+  "allowNever": true,
+  "neverLabel": "不再提醒",
+  "closeLabel": "我知道了",
+  "showCloseIcon": true,
+  "showConfirmButton": true,
+  "actions": []
+}
