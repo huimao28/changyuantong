@@ -661,22 +661,23 @@ export async function fetchGudongSchools(): Promise<GudongSchoolItem[]> {
 }
 
 /**
- * 咕咚下发临时密码接口（实验性 · 待实测）：
- * 复用已验证的 form-urlencoded 统一网关 /link/overallSituationToPost?auth_token=...；
- * 由于仓库中尚未留存该子接口的实机抓包记录，默认路径与部分可选字段标注为待实测，
- * 调用方可通过 requestAddressOverride 调整并在界面查看服务端原始提示。
+ * 咕咚下发临时密码接口（对应小程序 api/setting 的 issuePass）：
+ * - 网关 requestAddress: /wxapps/order/issuedPassword
+ * - 仅传 locationID + endTime（YYYY-MM-DD HH:mm:ss），学生端由服务端强制生成 8 位随机数字密码
+ * - 响应 data 字符串 substr(3, 8) 即 8 位临时密码
  */
-export const GUDONG_TEMP_PASSWORD_DEFAULT_PATH = '/wxapps/order/sendTempPassword'
+export const GUDONG_ISSUED_PASSWORD_PATH = '/wxapps/order/issuedPassword'
 
 export interface GudongTempPasswordResult {
-  /** 服务端返回或用户下发的临时密码 */
+  /** 服务端生成的 8 位随机临时密码（data.slice(3, 11)） */
   password: string
+  /** 到期时间（YYYY-MM-DD HH:mm:ss） */
+  endTime: string
   message: string
-  rawPreview: string
   session: GudongSession
 }
 
-function formatDateTimeForGudong(date: Date): string {
+export function formatGudongDateTime(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
@@ -687,58 +688,35 @@ export async function issueGudongTempPassword(
   session: GudongSession,
   params: {
     locationID: string
-    lockMacID?: string
-    peopleID?: string
-    /** 可选 6 位数字临时密码；留空时由服务端按默认策略生成（待实测） */
-    password?: string
-    /** 有效时长（分钟），默认 120 分钟 */
-    validMinutes?: number
-    /** 可选自定义网关 requestAddress（用于实测核对真实路径） */
-    requestAddressOverride?: string
+    /** 到期时间 Date 或 YYYY-MM-DD HH:mm:ss 字符串 */
+    endTime: Date | string
   },
 ): Promise<GudongTempPasswordResult> {
-  const requestAddress =
-    params.requestAddressOverride?.trim() || GUDONG_TEMP_PASSWORD_DEFAULT_PATH
-  const now = new Date()
-  const minutes = Math.max(10, Math.min(72 * 60, params.validMinutes ?? 120))
-  const end = new Date(now.getTime() + minutes * 60 * 1000)
+  const endTimeStr =
+    typeof params.endTime === 'string'
+      ? params.endTime.trim()
+      : formatGudongDateTime(params.endTime)
 
-  const payload: Record<string, unknown> = {
-    locationID: params.locationID,
-    peopleID: params.peopleID || session.peopleInternalId || session.peopleId,
-    startTime: formatDateTimeForGudong(now),
-    endTime: formatDateTimeForGudong(end),
-  }
-  if (params.lockMacID) {
-    payload.lockMacID = params.lockMacID
-  }
-  const cleanPwd = (params.password ?? '').replace(/\D/g, '').slice(0, 8)
-  if (cleanPwd) {
-    payload.password = cleanPwd
-  }
+  const { res, session: nextSession } = await callGateway(
+    session,
+    GUDONG_ISSUED_PASSWORD_PATH,
+    {
+      locationID: params.locationID,
+      endTime: endTimeStr,
+    },
+  )
 
-  const { res, session: nextSession } = await callGateway(session, requestAddress, payload)
-  const dataObj =
-    res.data && typeof res.data === 'object' && !Array.isArray(res.data)
-      ? (res.data as Record<string, unknown>)
-      : {}
+  const rawData = typeof res.data === 'string' ? res.data : ''
+  const password = rawData.length >= 11 ? rawData.slice(3, 11) : rawData.trim()
 
-  const returnedPwd =
-    (typeof res.data === 'string' && /^\d{4,10}$/.test(res.data.trim()) ? res.data.trim() : '') ||
-    pickString(dataObj, ['password', 'tempPassword', 'temporaryPassword', 'pwd', 'openPwd']) ||
-    cleanPwd
-
-  let rawPreview = ''
-  try {
-    rawPreview = JSON.stringify(res.data ?? { msg: res.msg ?? res.message ?? '' })
-  } catch {
-    rawPreview = ''
+  if (!password) {
+    throw new Error(res.msg || res.message || '服务端未返回临时密码')
   }
 
   return {
-    password: returnedPwd,
-    message: res.msg || res.message || '临时密码下发请求已提交（待实机验证门锁生效）',
-    rawPreview,
+    password,
+    endTime: endTimeStr,
+    message: res.msg || res.message || '临时密码下发成功',
     session: nextSession,
   }
 }
