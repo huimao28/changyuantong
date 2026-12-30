@@ -55,6 +55,7 @@ import {
   type JingxiangUserInfo,
   type JingxiangWasher,
 } from '../services/jingxiang'
+import { recordCachedBalance } from '../services/lowBalanceAlert'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
 import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
@@ -66,7 +67,7 @@ export default function JingxiangScreen() {
   const { colors, mode } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
-  const params = useLocalSearchParams<{ action?: string }>()
+  const params = useLocalSearchParams<{ action?: string; scan?: string; scanTs?: string }>()
 
   const [hydrating, setHydrating] = useState(true)
   const [sessionCode, setSessionCode] = useState<string | null>(null)
@@ -174,6 +175,9 @@ export default function JingxiangScreen() {
           fetchJingxiangBuildings(code),
         ])
         setUser(u)
+        if (Number.isFinite(u.balance)) {
+          void recordCachedBalance('jingxiang', u.balance, '元')
+        }
         setBuildings(bList)
         const nextBuildingId = bList[0]?.id ?? ''
         setSelectedBuildingId(nextBuildingId)
@@ -320,6 +324,29 @@ export default function JingxiangScreen() {
       },
     })
   }, [openWasherDetail, sessionCode])
+
+  const handledScanKeyRef = useRef<string>('')
+
+  useEffect(() => {
+    if (hydrating || typeof params.scan !== 'string' || !params.scan.trim()) return
+    const key = `${params.scanTs ?? ''}:${params.scan}`
+    if (handledScanKeyRef.current === key) return
+    handledScanKeyRef.current = key
+    if (!sessionCode) {
+      showToast('请先登录净享智能洗衣后再扫码启动')
+      return
+    }
+    const washerNo = extractWasherNoFromQr(params.scan)
+    if (!washerNo) {
+      showToast('未能从二维码中解析出洗衣机编号')
+      return
+    }
+    showToast(`已识别洗衣机：${washerNo}`)
+    const timer = setTimeout(() => {
+      void openWasherDetail(washerNo)
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [hydrating, openWasherDetail, params.scan, params.scanTs, sessionCode])
 
   useEffect(() => {
     if (

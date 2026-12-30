@@ -34,7 +34,7 @@ function LifeScreenBody() {
   const nav = useRouter()
   const insets = useSafeAreaInsets()
   const { schedule, semesterStart } = useApp()
-  const params = useLocalSearchParams<{ segment?: string }>()
+  const params = useLocalSearchParams<{ segment?: string; scan?: string; scanTs?: string }>()
   const initial: LifeSegment = normalizeSegment(params.segment) ?? 'water'
   const [segment, setSegment] = useState<LifeSegment>(initial)
   const contentOpacity = useSharedValue(1)
@@ -102,9 +102,15 @@ function LifeScreenBody() {
         {segment === 'water' ? (
           <UtilityScreen embedded />
         ) : segment === 'hotwater' ? (
-          <WaterDispenserPanel />
+          <WaterDispenserPanel
+            incomingScan={typeof params.scan === 'string' ? params.scan : undefined}
+            incomingScanTs={typeof params.scanTs === 'string' ? params.scanTs : undefined}
+          />
         ) : (
-          <AccessControlPanel />
+          <AccessControlPanel
+            incomingScan={typeof params.scan === 'string' ? params.scan : undefined}
+            incomingScanTs={typeof params.scanTs === 'string' ? params.scanTs : undefined}
+          />
         )}
       </Animated.View>
     </View>

@@ -17,6 +17,7 @@ import { AnnouncementHost } from '../components/AnnouncementHost'
 import { AppAlertHost } from '../components/AppDialog'
 import { EhallSyncBridges } from '../components/EhallSyncBridges'
 import { GlassBackdropProvider } from '../components/PaperUI'
+import { LowBalanceWatcher } from '../components/LowBalanceWatcher'
 import { UpdateDialog } from '../components/UpdateDialog'
 import { ToastHost } from '../components/Toast'
 import { AppProvider } from '../state/AppProvider'
@@ -89,6 +90,7 @@ function AppShell() {
               }}
             />
             <EhallSyncBridges />
+            <LowBalanceWatcher />
             <UpdateDialog />
             <AnnouncementHost />
             <ToastHost />

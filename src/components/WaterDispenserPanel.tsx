@@ -55,6 +55,7 @@ import {
   type QingningCredentials,
   type QingningDeviceItem,
 } from '../services/qingning'
+import { recordCachedBalance } from '../services/lowBalanceAlert'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
 import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
@@ -90,7 +91,13 @@ async function openQingningAlipay() {
   }
 }
 
-export function WaterDispenserPanel() {
+export function WaterDispenserPanel({
+  incomingScan,
+  incomingScanTs,
+}: {
+  incomingScan?: string
+  incomingScanTs?: string
+} = {}) {
   const { colors } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -118,6 +125,7 @@ export function WaterDispenserPanel() {
   const [actionHint, setActionHint] = useState<string | null>(null)
 
   const awaitingScanRef = useRef(false)
+  const handledScanKeyRef = useRef<string>('')
 
   const handleAuthExpired = useCallback((err: unknown): boolean => {
     if (err instanceof QingningAuthError) {
@@ -226,6 +234,9 @@ export function WaterDispenserPanel() {
           setActiveDev(detail)
         }
         setActiveBalance(bal)
+        if (Number.isFinite(bal.balance)) {
+          void recordCachedBalance('qingning', bal.balance, '元')
+        }
       } catch (err) {
         if (!handleAuthExpired(err)) {
           setSheetError(err instanceof Error ? err.message : '拉取设备详情与余额失败')
@@ -237,6 +248,36 @@ export function WaterDispenserPanel() {
     [creds, handleAuthExpired],
   )
 
+  const handleQrRaw = useCallback(
+    async (raw: string) => {
+      if (!creds) {
+        showToast('请先登录青柠生活后再扫码取水')
+        return
+      }
+      showToast('正在解析青柠饮水机二维码…')
+      try {
+        const resolved = await resolveQingningQrCode(creds, raw)
+        await openDeviceSheet(resolved.device ?? resolved.did)
+      } catch (err) {
+        if (!handleAuthExpired(err)) {
+          appAlert(
+            '二维码解析失败',
+            err instanceof Error ? err.message : '请确认扫描的是青柠饮水机二维码。',
+          )
+        }
+      }
+    },
+    [creds, handleAuthExpired, openDeviceSheet],
+  )
+
+  useEffect(() => {
+    if (hydrating || !incomingScan?.trim()) return
+    const key = `${incomingScanTs ?? ''}:${incomingScan}`
+    if (handledScanKeyRef.current === key) return
+    handledScanKeyRef.current = key
+    void handleQrRaw(incomingScan)
+  }, [handleQrRaw, hydrating, incomingScan, incomingScanTs])
+
   const startQrScan = useCallback(() => {
     if (!creds) {
       showToast('请先登录青柠生活')
@@ -245,20 +286,7 @@ export function WaterDispenserPanel() {
     awaitingScanRef.current = true
     setScanHandler((raw: string) => {
       awaitingScanRef.current = false
-      void (async () => {
-        showToast('正在解析青柠饮水机二维码…')
-        try {
-          const resolved = await resolveQingningQrCode(creds, raw)
-          await openDeviceSheet(resolved.device ?? resolved.did)
-        } catch (err) {
-          if (!handleAuthExpired(err)) {
-            appAlert(
-              '二维码解析失败',
-              err instanceof Error ? err.message : '请确认扫描的是青柠饮水机二维码。',
-            )
-          }
-        }
-      })()
+      void handleQrRaw(raw)
     })
     router.push({
       pathname: '/scan',
@@ -267,7 +295,7 @@ export function WaterDispenserPanel() {
         hint: '支持青柠二维码、h0.ink 短链、15/16 位码及 KLCXKJ 凯路码',
       },
     })
-  }, [creds, handleAuthExpired, openDeviceSheet])
+  }, [creds, handleQrRaw])
 
   const smartPaste = async () => {
     const raw = await Clipboard.getStringAsync()

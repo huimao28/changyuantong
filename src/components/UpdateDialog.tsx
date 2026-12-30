@@ -16,6 +16,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -23,7 +24,7 @@ import { IS_TEST_BUILD } from '../services/update'
 import { useApp } from '../state/AppProvider'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
-import { splitUpdateNotes } from '../utils/updateNotes'
+import { parseUpdateMarkdown, type UpdateInlineSpan } from '../utils/updateNotes'
 import { PressableScale } from './PressableScale'
 import { showToast } from './Toast'
 
@@ -43,7 +44,7 @@ function createStyles(colors: ThemeColors) {
     },
     sheet: {
       width: '100%',
-      maxHeight: '86%',
+      maxHeight: '92%',
       borderTopLeftRadius: 30,
       borderTopRightRadius: 30,
       backgroundColor: colors.surface,
@@ -58,7 +59,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 999,
       backgroundColor: colors.subtle,
       opacity: 0.45,
-      marginBottom: 16,
+      marginBottom: 14,
     },
     head: {
       flexDirection: 'row',
@@ -103,7 +104,7 @@ function createStyles(colors: ThemeColors) {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: 8,
-      marginTop: 14,
+      marginTop: 12,
     },
     metaPill: {
       paddingHorizontal: 11,
@@ -124,18 +125,46 @@ function createStyles(colors: ThemeColors) {
       color: colors.indigo,
     },
     notesCard: {
-      marginTop: 14,
-      maxHeight: 260,
+      marginTop: 12,
+      flexShrink: 1,
       borderRadius: 22,
       backgroundColor: colors.surfaceAlt,
       paddingHorizontal: 16,
-      paddingVertical: 12,
+      paddingTop: 12,
+    },
+    notesContent: {
+      paddingBottom: 16,
+    },
+    headingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 10,
+      marginBottom: 4,
+    },
+    headingRowFirst: {
+      marginTop: 2,
+    },
+    headingBar: {
+      width: 3.5,
+      height: 14,
+      borderRadius: 999,
+      backgroundColor: colors.indigo,
+    },
+    headingText: {
+      color: colors.text,
+      fontSize: 14,
+      fontFamily: 'sans-serif-medium',
+      fontWeight: '800',
     },
     noteRow: {
       flexDirection: 'row',
       alignItems: 'flex-start',
       gap: 9,
-      paddingVertical: 4.5,
+      paddingVertical: 4,
+    },
+    noteRowNested: {
+      paddingLeft: 14,
     },
     dot: {
       width: 6,
@@ -144,12 +173,36 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 3,
       backgroundColor: colors.indigo,
     },
+    dotNested: {
+      width: 5,
+      height: 5,
+      marginTop: 7.5,
+      borderRadius: 2.5,
+      backgroundColor: colors.muted,
+      opacity: 0.7,
+    },
     noteText: {
       flex: 1,
       color: colors.text,
       fontSize: 13,
       fontFamily: 'sans-serif',
       lineHeight: 20,
+    },
+    noteParagraph: {
+      color: colors.text,
+      fontSize: 13,
+      fontFamily: 'sans-serif',
+      lineHeight: 20,
+      paddingVertical: 3.5,
+    },
+    spanBold: {
+      fontWeight: '700',
+      color: colors.text,
+    },
+    spanCode: {
+      fontFamily: 'monospace',
+      fontSize: 12,
+      color: colors.indigo,
     },
     permission: {
       flexDirection: 'row',
@@ -278,6 +331,7 @@ export function UpdateDialog() {
   const { colors } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const { height: windowHeight } = useWindowDimensions()
   const [dismissed, setDismissed] = useState<number | null | undefined>(undefined)
   const [installedVersion, setInstalledVersion] = useState<number | null>(null)
   const [forceShownTick, setForceShownTick] = useState(0)
@@ -318,9 +372,29 @@ export function UpdateDialog() {
 
   if (!latest || !visible) return null
 
-  const notes = splitUpdateNotes(latest.notes)
+  const noteBlocks = parseUpdateMarkdown(latest.notes)
+  const notesMaxHeight = Math.min(440, Math.max(260, Math.round(windowHeight * 0.44)))
   const current = update.info?.currentVersionName ?? ''
   const quarkUrl = (latest.quarkUrl ?? '').trim()
+
+  const renderSpans = (spans: UpdateInlineSpan[]) =>
+    spans.map((span, idx) => {
+      if (span.type === 'bold') {
+        return (
+          <Text key={idx} style={styles.spanBold}>
+            {span.text}
+          </Text>
+        )
+      }
+      if (span.type === 'code') {
+        return (
+          <Text key={idx} style={styles.spanCode}>
+            {span.text}
+          </Text>
+        )
+      }
+      return <Text key={idx}>{span.text}</Text>
+    })
 
   const dismiss = () => {
     setForceShownTick(0)
@@ -418,18 +492,42 @@ export function UpdateDialog() {
             ) : null}
           </View>
 
-          {notes.length > 0 ? (
+          {noteBlocks.length > 0 ? (
             <ScrollView
-              style={styles.notesCard}
-              showsVerticalScrollIndicator={false}
+              style={[styles.notesCard, { maxHeight: notesMaxHeight }]}
+              contentContainerStyle={styles.notesContent}
+              showsVerticalScrollIndicator
               nestedScrollEnabled
             >
-              {notes.map((item, index) => (
-                <View key={`${index}-${item}`} style={styles.noteRow}>
-                  <View style={styles.dot} />
-                  <Text style={styles.noteText}>{item}</Text>
-                </View>
-              ))}
+              {noteBlocks.map((block, index) => {
+                if (block.type === 'heading') {
+                  return (
+                    <View
+                      key={`h-${index}`}
+                      style={[styles.headingRow, index === 0 && styles.headingRowFirst]}
+                    >
+                      <View style={styles.headingBar} />
+                      <Text style={styles.headingText}>{block.text}</Text>
+                    </View>
+                  )
+                }
+                if (block.type === 'bullet') {
+                  return (
+                    <View
+                      key={`b-${index}`}
+                      style={[styles.noteRow, block.indent > 0 && styles.noteRowNested]}
+                    >
+                      <View style={block.indent > 0 ? styles.dotNested : styles.dot} />
+                      <Text style={styles.noteText}>{renderSpans(block.spans)}</Text>
+                    </View>
+                  )
+                }
+                return (
+                  <Text key={`p-${index}`} style={styles.noteParagraph}>
+                    {renderSpans(block.spans)}
+                  </Text>
+                )
+              })}
             </ScrollView>
           ) : null}
 

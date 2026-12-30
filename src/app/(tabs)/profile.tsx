@@ -10,6 +10,7 @@ import Animated, {
   LinearTransition,
 } from 'react-native-reanimated'
 import {
+  BellRing,
   CalendarDays,
   ChevronDown,
   HeartHandshake,
@@ -22,6 +23,7 @@ import {
   FileText,
   GraduationCap,
   Info,
+  KeyRound,
   Library,
   LogOut,
   Megaphone,
@@ -677,6 +679,46 @@ function ProfileScreen() {
                 accessibilityLabel="自动同步课表"
               />
             </View>
+          </View>
+
+          <Text style={styles.groupTitle}>凭证与提醒</Text>
+          <View
+            style={[
+              styles.listCard,
+              { backgroundColor: colors.surface, borderColor: colors.line },
+            ]}
+          >
+            <PressableScale
+              onPress={() => router.push('/credential-health')}
+              style={[styles.row, { borderBottomColor: colors.line }]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: 'rgba(217, 119, 6, 0.14)' }]}>
+                <KeyRound size={15} color={colors.amber} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowLabel}>凭证健康状态</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  咕咚 openId · 净享 7 天倒计时 · 青柠票据统一体检
+                </Text>
+              </View>
+              <ChevronRight size={15} color={colors.subtle} />
+            </PressableScale>
+
+            <PressableScale
+              onPress={() => router.push('/low-balance-settings')}
+              style={[styles.row, styles.rowLast]}
+            >
+              <View style={[styles.rowIcon, { backgroundColor: colors.greenSoft }]}>
+                <BellRing size={15} color={colors.green} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowLabel}>低余额提醒</Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  校园卡 · 电费 · 青柠 · 净享低于阈值时本地通知
+                </Text>
+              </View>
+              <ChevronRight size={15} color={colors.subtle} />
+            </PressableScale>
           </View>
 
           <Text style={styles.groupTitle}>外观与偏好</Text>

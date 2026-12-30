@@ -1,10 +1,12 @@
 import * as Clipboard from 'expo-clipboard'
 import { router } from 'expo-router'
 import {
+  AlertTriangle,
   Bluetooth,
   Building2,
   Check,
   ChevronRight,
+  Copy,
   DoorOpen,
   HelpCircle,
   KeyRound,
@@ -16,7 +18,7 @@ import {
   ShieldCheck,
   Unlock,
 } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   ScrollView,
@@ -38,6 +40,8 @@ import {
   fetchGudongSchools,
   GUDONG_DEFAULT_SCHOOL_ID,
   GUDONG_DEFAULT_SCHOOL_NAME,
+  GUDONG_TEMP_PASSWORD_DEFAULT_PATH,
+  issueGudongTempPassword,
   loadGudongSession,
   loginGudong,
   openGudongDoor,
@@ -45,6 +49,7 @@ import {
   type GudongLockItem,
   type GudongSchoolItem,
   type GudongSession,
+  type GudongTempPasswordResult,
   type GudongUnlockKind,
 } from '../services/gudong'
 import { unlockGudongByBle } from '../services/gudongBle'
@@ -55,7 +60,13 @@ import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 import { friendlyError } from '../utils/errors'
 import { setScanHandler } from '../utils/scanEvents'
 
-export function AccessControlPanel() {
+export function AccessControlPanel({
+  incomingScan,
+  incomingScanTs,
+}: {
+  incomingScan?: string
+  incomingScanTs?: string
+} = {}) {
   const { colors } = useTheme()
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -70,6 +81,18 @@ export function AccessControlPanel() {
   const [bleStage, setBleStage] = useState<string | null>(null)
   const [qrSheetOpen, setQrSheetOpen] = useState(false)
   const [scanUnlocking, setScanUnlocking] = useState(false)
+
+  // 临时密码下发（实验性 · 待实测）
+  const [tempPwdLock, setTempPwdLock] = useState<GudongLockItem | null>(null)
+  const [tempPwdInput, setTempPwdInput] = useState('')
+  const [tempPwdMinutes, setTempPwdMinutes] = useState(120)
+  const [tempPwdPath, setTempPwdPath] = useState(GUDONG_TEMP_PASSWORD_DEFAULT_PATH)
+  const [tempPwdAdvanced, setTempPwdAdvanced] = useState(false)
+  const [tempPwdBusy, setTempPwdBusy] = useState(false)
+  const [tempPwdError, setTempPwdError] = useState<string | null>(null)
+  const [tempPwdResult, setTempPwdResult] = useState<GudongTempPasswordResult | null>(null)
+
+  const handledScanKeyRef = useRef<string>('')
 
   const [loginOpen, setLoginOpen] = useState(false)
   const [peopleId, setPeopleId] = useState('')
@@ -272,21 +295,35 @@ export function AccessControlPanel() {
     }
   }
 
+  const handleScannedUnlock = useCallback(
+    async (raw: string) => {
+      if (!session || scanUnlocking) return
+      setScanUnlocking(true)
+      try {
+        const res = await unlockGudongByQrScan(session, raw)
+        setSession(res.session)
+        showToast(res.message || '扫码开门指令已发送')
+      } catch (e) {
+        appAlert('扫码开门失败', friendlyError(e, '未能识别或开锁失败，请核对门锁二维码后重试'))
+      } finally {
+        setScanUnlocking(false)
+      }
+    },
+    [scanUnlocking, session],
+  )
+
+  useEffect(() => {
+    if (!session || !incomingScan?.trim()) return
+    const key = `${incomingScanTs ?? ''}:${incomingScan}`
+    if (handledScanKeyRef.current === key) return
+    handledScanKeyRef.current = key
+    void handleScannedUnlock(incomingScan)
+  }, [handleScannedUnlock, incomingScan, incomingScanTs, session])
+
   const startQrScanUnlock = () => {
     if (!session || scanUnlocking) return
     setScanHandler((raw) => {
-      void (async () => {
-        setScanUnlocking(true)
-        try {
-          const res = await unlockGudongByQrScan(session, raw)
-          setSession(res.session)
-          showToast(res.message || '扫码开门指令已发送')
-        } catch (e) {
-          appAlert('扫码开门失败', friendlyError(e, '未能识别或开锁失败，请核对门锁二维码后重试'))
-        } finally {
-          setScanUnlocking(false)
-        }
-      })()
+      void handleScannedUnlock(raw)
     })
     router.push({
       pathname: '/scan',
@@ -295,6 +332,45 @@ export function AccessControlPanel() {
         hint: '对准门锁或门禁上的咕咚二维码即可自动开锁',
       },
     })
+  }
+
+  const openTempPwdSheet = (lock: GudongLockItem) => {
+    setTempPwdLock(lock)
+    setTempPwdInput('')
+    setTempPwdMinutes(120)
+    setTempPwdError(null)
+    setTempPwdResult(null)
+    setTempPwdAdvanced(false)
+  }
+
+  const generateRandomTempPwd = () => {
+    const code = String(Math.floor(100000 + Math.random() * 900000))
+    setTempPwdInput(code)
+    setTempPwdError(null)
+  }
+
+  const submitTempPwd = async () => {
+    if (!session || !tempPwdLock || tempPwdBusy) return
+    setTempPwdBusy(true)
+    setTempPwdError(null)
+    setTempPwdResult(null)
+    try {
+      const res = await issueGudongTempPassword(session, {
+        locationID: tempPwdLock.locationID,
+        lockMacID: tempPwdLock.lockMacID,
+        peopleID: tempPwdLock.peopleID,
+        password: tempPwdInput.trim() || undefined,
+        validMinutes: tempPwdMinutes,
+        requestAddressOverride: tempPwdPath.trim() || undefined,
+      })
+      setSession(res.session)
+      setTempPwdResult(res)
+      showToast(res.message)
+    } catch (e) {
+      setTempPwdError(friendlyError(e, '下发临时密码失败，请展开高级设置核对接口路径'))
+    } finally {
+      setTempPwdBusy(false)
+    }
   }
 
   const toggleLockKind = (lockId: string) => {
@@ -516,6 +592,18 @@ export function AccessControlPanel() {
                           </Text>
                         </PressableScale>
                       </View>
+                      {lock.kind === 'lock' ? (
+                        <PressableScale
+                          onPress={() => openTempPwdSheet(lock)}
+                          style={styles.tempPwdEntryBtn}
+                        >
+                          <KeyRound size={13} color={colors.indigo} />
+                          <Text style={styles.tempPwdEntryText}>
+                            下发临时密码（实验 · 待实测）
+                          </Text>
+                          <ChevronRight size={13} color={colors.subtle} />
+                        </PressableScale>
+                      ) : null}
                     </View>
                   )
                 })}
@@ -747,6 +835,139 @@ export function AccessControlPanel() {
         )}
       </Sheet>
 
+      <Sheet
+        visible={Boolean(tempPwdLock)}
+        onClose={() => setTempPwdLock(null)}
+        title="下发临时密码（待实测）"
+        subtitle={
+          tempPwdLock ? `${tempPwdLock.name} · ID ${tempPwdLock.locationID}` : undefined
+        }
+      >
+        <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
+          <View style={styles.tempPwdWarnBox}>
+            <AlertTriangle size={15} color={colors.amber} />
+            <Text style={styles.tempPwdWarnText}>
+              实验性功能 · 待实测：纯接口走咕咚统一网关，因仓库暂无该子接口的实机抓包记录，默认路径与可选字段尚未在真机门锁验证。若服务端返回路径或参数不匹配，可展开下方高级设置核对。
+            </Text>
+          </View>
+
+          <Text style={styles.fieldLabel}>6 位数字临时密码（留空则尝试由服务端生成）</Text>
+          <View style={styles.openIdRow}>
+            <TextInput
+              value={tempPwdInput}
+              onChangeText={(t) => {
+                setTempPwdInput(t.replace(/\D/g, '').slice(0, 8))
+                setTempPwdError(null)
+              }}
+              placeholder="输入 6 位数字或点右侧随机生成"
+              placeholderTextColor={colors.subtle}
+              keyboardType="number-pad"
+              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+            />
+            <PressableScale onPress={generateRandomTempPwd} style={styles.pasteChip}>
+              <Text style={styles.pasteChipText}>随机</Text>
+            </PressableScale>
+          </View>
+
+          <Text style={styles.fieldLabel}>有效时长</Text>
+          <View style={styles.durationRow}>
+            {[
+              { label: '30 分钟', value: 30 },
+              { label: '2 小时', value: 120 },
+              { label: '24 小时', value: 1440 },
+            ].map((opt) => {
+              const active = tempPwdMinutes === opt.value
+              return (
+                <PressableScale
+                  key={opt.value}
+                  onPress={() => setTempPwdMinutes(opt.value)}
+                  style={[
+                    styles.durationChip,
+                    active && { backgroundColor: colors.indigo },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.durationText,
+                      active && { color: colors.onAccent },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </PressableScale>
+              )
+            })}
+          </View>
+
+          <PressableScale
+            onPress={() => setTempPwdAdvanced((v) => !v)}
+            style={styles.advancedToggle}
+          >
+            <Text style={styles.advancedToggleText}>
+              {tempPwdAdvanced ? '收起高级接口路径（待实测）' : '展开高级接口路径（待实测可调）'}
+            </Text>
+          </PressableScale>
+
+          {tempPwdAdvanced ? (
+            <View style={{ marginBottom: 10 }}>
+              <Text style={styles.fieldLabel}>网关 requestAddress</Text>
+              <TextInput
+                value={tempPwdPath}
+                onChangeText={setTempPwdPath}
+                placeholder={GUDONG_TEMP_PASSWORD_DEFAULT_PATH}
+                placeholderTextColor={colors.subtle}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={styles.input}
+              />
+            </View>
+          ) : null}
+
+          {tempPwdError ? <Text style={styles.errorText}>{tempPwdError}</Text> : null}
+
+          {tempPwdResult ? (
+            <View style={styles.tempPwdResultBox}>
+              <Text style={styles.tempPwdResultTitle}>{tempPwdResult.message}</Text>
+              {tempPwdResult.password ? (
+                <View style={styles.tempPwdCodeRow}>
+                  <Text style={styles.tempPwdCode}>{tempPwdResult.password}</Text>
+                  <PressableScale
+                    onPress={async () => {
+                      await Clipboard.setStringAsync(tempPwdResult.password)
+                      showToast('已复制临时密码')
+                    }}
+                    style={styles.pasteChip}
+                  >
+                    <Copy size={13} color={colors.indigo} />
+                    <Text style={styles.pasteChipText}>复制</Text>
+                  </PressableScale>
+                </View>
+              ) : null}
+              {tempPwdResult.rawPreview ? (
+                <Text style={styles.tempPwdRaw} numberOfLines={4}>
+                  响应摘要：{tempPwdResult.rawPreview}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          <PressableScale
+            onPress={() => void submitTempPwd()}
+            disabled={tempPwdBusy}
+            style={[styles.primaryBtn, { marginTop: 10 }, tempPwdBusy && { opacity: 0.65 }]}
+          >
+            {tempPwdBusy ? (
+              <ActivityIndicator size="small" color={colors.onAccent} />
+            ) : (
+              <KeyRound size={15} color={colors.onAccent} />
+            )}
+            <Text style={styles.primaryBtnText}>
+              {tempPwdBusy ? '正在下发…' : '下发临时密码'}
+            </Text>
+          </PressableScale>
+        </ScrollView>
+      </Sheet>
+
       <GudongQrSheet
         open={qrSheetOpen}
         onClose={() => setQrSheetOpen(false)}
@@ -760,6 +981,95 @@ export function AccessControlPanel() {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     content: { paddingHorizontal: 16, paddingTop: 12 },
+    tempPwdEntryBtn: {
+      marginTop: 8,
+      height: 34,
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      backgroundColor: colors.surface,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    tempPwdEntryText: {
+      flex: 1,
+      color: colors.indigo,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    tempPwdWarnBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      padding: 11,
+      borderRadius: 14,
+      backgroundColor: 'rgba(217, 119, 6, 0.14)',
+      marginBottom: 12,
+    },
+    tempPwdWarnText: {
+      flex: 1,
+      color: colors.text,
+      fontSize: 11.5,
+      lineHeight: 17,
+    },
+    durationRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 12,
+    },
+    durationChip: {
+      flex: 1,
+      height: 36,
+      borderRadius: 999,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceAlt,
+    },
+    durationText: {
+      color: colors.muted,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    advancedToggle: {
+      paddingVertical: 6,
+      marginBottom: 4,
+    },
+    advancedToggleText: {
+      color: colors.muted,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    tempPwdResultBox: {
+      marginTop: 8,
+      padding: 12,
+      borderRadius: 16,
+      backgroundColor: colors.greenSoft,
+    },
+    tempPwdResultTitle: {
+      color: colors.green,
+      fontSize: 12.5,
+      fontWeight: '700',
+    },
+    tempPwdCodeRow: {
+      marginTop: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    tempPwdCode: {
+      color: colors.text,
+      fontSize: 22,
+      fontWeight: '800',
+      letterSpacing: 3,
+      fontFamily: 'monospace',
+    },
+    tempPwdRaw: {
+      marginTop: 6,
+      color: colors.muted,
+      fontSize: 11,
+      fontFamily: 'monospace',
+    },
     card: {
       borderRadius: 20,
       marginBottom: 12,

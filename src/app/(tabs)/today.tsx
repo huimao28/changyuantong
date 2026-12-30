@@ -1,17 +1,23 @@
+import * as Clipboard from 'expo-clipboard'
+import * as IntentLauncher from 'expo-intent-launcher'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { router, useFocusEffect } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
   CalendarDays,
   ChevronRight,
+  Copy,
   CreditCard,
+  Droplets,
   Flame,
   LayoutGrid,
   LockKeyhole,
   MapPin,
+  ScanLine,
+  WashingMachine,
   Zap,
 } from 'lucide-react-native'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   GlassSurface,
@@ -22,11 +28,15 @@ import {
 import { PressableScale } from '../../components/PressableScale'
 import { TabBlurTarget } from '../../components/TabBlurTarget'
 import { TimetableBannerHost } from '../../components/TimetableBanner'
+import { showToast } from '../../components/Toast'
+import { Sheet } from '../../components/ui'
 import { WeatherIcon } from '../../components/WeatherIcon'
+import { classifyCampusQr } from '../../services/qrRouter'
 import { WEATHER_TEXT } from '../../services/weather'
 import { useApp } from '../../state/AppProvider'
 import { useTheme } from '../../state/ThemeProvider'
 import { useUtility } from '../../state/UtilityProvider'
+import { setScanHandler } from '../../utils/scanEvents'
 import {
   PAPER_BODY_FONT,
   PAPER_FONT,
@@ -89,6 +99,7 @@ function TodayScreenBody() {
   const { student, courses, schedule, semesterStart, weather } = useApp()
   const { card, elec, hbeu } = useUtility()
   const [now, setNow] = useState(() => new Date())
+  const [unknownQr, setUnknownQr] = useState<string | null>(null)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60000)
@@ -132,6 +143,67 @@ function TodayScreenBody() {
   }
   const openTimetable = () => router.push('/timetable')
 
+  const openYixiaoyuanHotWater = useCallback(() => {
+    if (Platform.OS === 'android') {
+      try {
+        IntentLauncher.openApplication('cn.com.yunma.school.app')
+        showToast('正在打开易校园热水…')
+        return
+      } catch {
+        /* 回退至生活页水电与热水面板 */
+      }
+    }
+    router.push({ pathname: '/(tabs)/life', params: { segment: 'water' } })
+    showToast('已进入水电与热水页，可在下方打开易校园')
+  }, [])
+
+  const routeToTarget = useCallback(
+    (target: 'qingning' | 'jingxiang' | 'hotwater' | 'gudong', raw: string) => {
+      const scanTs = String(Date.now())
+      if (target === 'qingning') {
+        showToast('已识别青柠饮水机，正在前往…')
+        router.push({
+          pathname: '/(tabs)/life',
+          params: { segment: 'hotwater', scan: raw, scanTs },
+        })
+        return
+      }
+      if (target === 'jingxiang') {
+        showToast('已识别净享洗衣机，正在前往…')
+        router.push({ pathname: '/jingxiang', params: { scan: raw, scanTs } })
+        return
+      }
+      if (target === 'gudong') {
+        showToast('已识别咕咚门禁码，正在前往…')
+        router.push({
+          pathname: '/(tabs)/life',
+          params: { segment: 'access', scan: raw, scanTs },
+        })
+        return
+      }
+      openYixiaoyuanHotWater()
+    },
+    [openYixiaoyuanHotWater],
+  )
+
+  const startUnifiedScan = useCallback(() => {
+    setScanHandler((raw) => {
+      const decision = classifyCampusQr(raw)
+      if (decision.target === 'unknown') {
+        setUnknownQr(decision.raw)
+        return
+      }
+      routeToTarget(decision.target, decision.raw)
+    })
+    router.push({
+      pathname: '/scan',
+      params: {
+        title: '校园扫一扫',
+        hint: '自动识别青柠饮水机、净享洗衣机、易校园热水与咕咚门禁码',
+      },
+    })
+  }, [routeToTarget])
+
   const statusCells = [
     {
       key: 'card',
@@ -151,10 +223,10 @@ function TodayScreenBody() {
     },
     {
       key: 'hotwater',
-      label: '热水',
-      value: '一键打开',
-      sub: '易校园 / 青柠生活',
-      icon: Flame,
+      label: '饮水机',
+      value: '青柠原生',
+      sub: '扫码取水 / 查余额',
+      icon: Droplets,
       onPress: () => goLife('hotwater'),
     },
     {
@@ -168,8 +240,8 @@ function TodayScreenBody() {
   ]
 
   const quickActions = [
+    { label: '扫一扫', icon: ScanLine, onPress: startUnifiedScan },
     { label: '水电', icon: Zap, onPress: () => goLife('water') },
-    { label: '热水', icon: Flame, onPress: () => goLife('hotwater') },
     { label: '门禁', icon: LockKeyhole, onPress: () => goLife('access') },
     { label: '服务大厅', icon: LayoutGrid, onPress: () => router.push('/(tabs)/services') },
   ]
@@ -197,23 +269,39 @@ function TodayScreenBody() {
                 : '今天没有课程'
             }
             right={
-              currentWeather ? (
-                <GlassSurface
-                  style={styles.weatherPill}
-                  contentStyle={styles.weatherPillContent}
-                  blur={false}
+              <View style={styles.headerRightRow}>
+                <PressableScale
+                  onPress={startUnifiedScan}
+                  style={styles.headerScanTouch}
+                  accessibilityRole="button"
+                  accessibilityLabel="校园扫一扫"
                 >
-                  <WeatherIcon kind={currentWeather.kind} size={18} color={colors.amber} />
-                  <View style={styles.weatherCopy}>
-                    <Text style={[styles.weatherTemp, { color: colors.text }]}>
-                      {Math.round(currentWeather.temp)}°
-                    </Text>
-                    <Text style={[styles.weatherDesc, { color: colors.muted }]}>
-                      {WEATHER_TEXT[currentWeather.kind]}
-                    </Text>
-                  </View>
-                </GlassSurface>
-              ) : undefined
+                  <GlassSurface
+                    style={styles.headerScanPill}
+                    contentStyle={styles.headerScanContent}
+                    blur={false}
+                  >
+                    <ScanLine size={18} color={colors.indigo} />
+                  </GlassSurface>
+                </PressableScale>
+                {currentWeather ? (
+                  <GlassSurface
+                    style={styles.weatherPill}
+                    contentStyle={styles.weatherPillContent}
+                    blur={false}
+                  >
+                    <WeatherIcon kind={currentWeather.kind} size={18} color={colors.amber} />
+                    <View style={styles.weatherCopy}>
+                      <Text style={[styles.weatherTemp, { color: colors.text }]}>
+                        {Math.round(currentWeather.temp)}°
+                      </Text>
+                      <Text style={[styles.weatherDesc, { color: colors.muted }]}>
+                        {WEATHER_TEXT[currentWeather.kind]}
+                      </Text>
+                    </View>
+                  </GlassSurface>
+                ) : null}
+              </View>
             }
           />
 
@@ -409,6 +497,133 @@ function TodayScreenBody() {
           </View>
         </View>
       </ScrollView>
+
+      <Sheet
+        visible={Boolean(unknownQr)}
+        onClose={() => setUnknownQr(null)}
+        title="未自动识别该二维码"
+        subtitle="请选择要分发到的校园服务，或复制原始扫码内容"
+      >
+        {unknownQr ? (
+          <View>
+            <View style={[styles.qrPreviewBox, { backgroundColor: colors.surfaceAlt }]}>
+              <Text style={[styles.qrPreviewText, { color: colors.muted }]} numberOfLines={3}>
+                {unknownQr}
+              </Text>
+            </View>
+            <View style={styles.qrChoiceList}>
+              <PressableScale
+                onPress={() => {
+                  const val = unknownQr
+                  setUnknownQr(null)
+                  routeToTarget('qingning', val)
+                }}
+                style={[styles.qrChoiceRow, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <View style={[styles.qrChoiceIcon, { backgroundColor: colors.indigoSoft }]}>
+                  <Droplets size={16} color={colors.indigo} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrChoiceLabel, { color: colors.text }]}>
+                    作为青柠饮水机码打开
+                  </Text>
+                  <Text style={[styles.qrChoiceSub, { color: colors.muted }]}>
+                    前往饮水机页签解析并取水
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+
+              <PressableScale
+                onPress={() => {
+                  const val = unknownQr
+                  setUnknownQr(null)
+                  routeToTarget('jingxiang', val)
+                }}
+                style={[styles.qrChoiceRow, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <View style={[styles.qrChoiceIcon, { backgroundColor: colors.skySoft }]}>
+                  <WashingMachine size={16} color={colors.sky} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrChoiceLabel, { color: colors.text }]}>
+                    作为净享洗衣机码打开
+                  </Text>
+                  <Text style={[styles.qrChoiceSub, { color: colors.muted }]}>
+                    提取机号并前往净享洗衣页
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+
+              <PressableScale
+                onPress={() => {
+                  setUnknownQr(null)
+                  openYixiaoyuanHotWater()
+                }}
+                style={[styles.qrChoiceRow, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <View style={[styles.qrChoiceIcon, { backgroundColor: 'rgba(217, 119, 6, 0.14)' }]}>
+                  <Flame size={16} color={colors.amber} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrChoiceLabel, { color: colors.text }]}>
+                    打开易校园热水 App
+                  </Text>
+                  <Text style={[styles.qrChoiceSub, { color: colors.muted }]}>
+                    拉起易校园客户端使用宿舍热水
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+
+              <PressableScale
+                onPress={() => {
+                  const val = unknownQr
+                  setUnknownQr(null)
+                  routeToTarget('gudong', val)
+                }}
+                style={[styles.qrChoiceRow, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <View style={[styles.qrChoiceIcon, { backgroundColor: colors.greenSoft }]}>
+                  <LockKeyhole size={16} color={colors.green} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrChoiceLabel, { color: colors.text }]}>
+                    作为咕咚门禁码开门
+                  </Text>
+                  <Text style={[styles.qrChoiceSub, { color: colors.muted }]}>
+                    前往门禁页签尝试扫码开锁
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+
+              <PressableScale
+                onPress={async () => {
+                  await Clipboard.setStringAsync(unknownQr)
+                  setUnknownQr(null)
+                  showToast('已复制扫码内容')
+                }}
+                style={[styles.qrChoiceRow, { backgroundColor: colors.surfaceAlt }]}
+              >
+                <View style={[styles.qrChoiceIcon, { backgroundColor: colors.surface }]}>
+                  <Copy size={16} color={colors.muted} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.qrChoiceLabel, { color: colors.text }]}>
+                    复制二维码内容
+                  </Text>
+                  <Text style={[styles.qrChoiceSub, { color: colors.muted }]}>
+                    保存到剪贴板以便在其他应用使用
+                  </Text>
+                </View>
+                <ChevronRight size={15} color={colors.subtle} />
+              </PressableScale>
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
     </View>
   )
 }
@@ -416,6 +631,61 @@ function TodayScreenBody() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: PAPER_SPACE.lg },
+  headerRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerScanTouch: {
+    marginTop: 2,
+  },
+  headerScanPill: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+  },
+  headerScanContent: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrPreviewBox: {
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  qrPreviewText: {
+    fontSize: 12,
+    fontFamily: 'monospace',
+    lineHeight: 17,
+  },
+  qrChoiceList: {
+    gap: 8,
+  },
+  qrChoiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 16,
+  },
+  qrChoiceIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrChoiceLabel: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  qrChoiceSub: {
+    marginTop: 1,
+    fontSize: 11.5,
+  },
   weatherPill: { marginTop: 2, borderRadius: 20 },
   weatherPillContent: {
     paddingHorizontal: 10,
