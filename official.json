@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.1.1",
-  "name": "常院通 v1.1.1",
-  "body": "### 更新内容\n- **新增「关于常院通」页面与 Sponsor 支持**：在「我的 → 数据与更新」新增入口，采用灰猫系列 Material 3 Expressive 风格，集中展示应用图标、版本号、简介、灰猫应用官网（`huimaotech.com`）、GitHub 开源仓库、暖橙色 **Sponsor** 支持卡片、三大声明入口及湖工通（MIT）开源致谢。\n- **三大声明改为在线实时同步**：隐私政策、用户协议、风险告知与免责声明现直接从官网 `huimaotech.com` 在线拉取并以原生界面排版展示，支持手动刷新与断网重试。\n- **修复首次启动同意声明后卡在课表页的 Bug**：首次同意三大声明后现直接正常进入主页，课表页与统一认证页均可顺畅返回，不再出现退不出来的问题。\n- **修复「打开易校园 App」一键跳转**：修正易校园真实 Android 包名（`cn.com.yunma.school.app`），并补齐 Android 11+ 应用拉起可见性声明，点击即可直接唤起手机上的易校园。\n- **咕咚智能 openId 小白教程全面重构**：延续常院通 Material 3 Expressive 视觉风格，仿照湖工通充电教程结构完善「开始前准备 → 本地工作模式提醒 → 一键复制小程序短链 → 8 步详细教程 → 常见问题 → 底部固定操作栏」；AI 提示词采用本机 `Python + mitmproxy`（阿里云 pip 镜像）自动监听、提取 `openid` 与结束恢复代理/清理临时证书的标准流程。\n\n### 技术细节\n- **关于页与配置**：新增 `src/app/about.tsx`，在 `src/config.ts` 新增 `OFFICIAL_WEBSITE_URL`、`SPONSOR_URL` 与 `UPSTREAM_HUGONGTONG_URL`；于 `src/app/(tabs)/profile.tsx` 挂载「关于常院通」入口。\n- **在线声明解析（`src/services/legal.ts`）**：彻底移除 `src/constants/legal.ts` 内置硬编码正文，直接拉取 `huimaotech.com/zh-cn/privacy/changyuantong*.html` 并原生解析 `<main class=\"policy-document\">` 内的标题、版本元信息、导语与各 `<section>` 正文，配合内存与 `AsyncStorage` 缓存及错误重试，全程零 WebView；同步改造 `src/app/legal.tsx` 与 `src/components/AgreementModal.tsx`。\n- **启动与返回导航修复**：`src/app/index.tsx` 同意声明后直接重定向至 `/(tabs)/today`；`src/app/hbeu-login.tsx` 的 `setupMode` 完成/跳过改回 `/(tabs)/today`；`src/app/timetable.tsx` 返回按钮增加 `router.canGoBack()` 兜底回主页。\n- **Android 11+ 外部应用拉起**：新增 Expo 配置插件 `plugins/with-android-queries.js` 并注册至 `app.json`，在 `AndroidManifest.xml` 中写入 `<queries>` 包名（`cn.com.yunma.school.app`、`com.tencent.mm`、`com.eg.android.AlipayGphone` 及主流地图包名）与 `alipays`/`weixin` Scheme；`src/components/HotWaterPanel.tsx` 修正易校园默认包名并自动迁移旧缓存值 `com.newcapec.mobile.ncp`，优先使用标准 `ACTION_MAIN` / `CATEGORY_LAUNCHER` Intent URI 唤起。\n- **教程页与发布规范**：参照 `washpayer-token-guide.tsx` 重构 `src/app/gudong-openid-guide.tsx`（含本地工作模式 + `mitmproxy` + 阿里云镜像自动抓包 Prompt，严格仅查看 `wxhttps.cootoo.com` 的 `getAppletOpenID`），并新增 `docs/releases/TEMPLATE.md` 固化「更新内容 + 技术细节」双板块 Release Note 模板。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.1",
-  "published_at": "2026-12-29T20:53:01Z",
+  "tag_name": "v1.1.2",
+  "name": "常院通 v1.1.2",
+  "body": "### 更新内容\n- **净享智能洗衣原生直连正式上线**：\n  - 在「生活 → 校园卡与水电 → 宿舍洗衣」可直接进入原生净享智能洗衣页面，粘贴净享登录 `code` 即可加密存于本机 `SecureStore`（`code` 可能只能保存约 7 天，过期后自动清理并提示重新抓取登录）；\n  - 完整支持用户信息与余额展示、按楼栋与洗衣房查看设备空闲/运行状态、单机在线核验、扫码机身二维码（自动提取 `washer_no`）或手动输机号、洗涤模式与价格选择、**净享余额 / 校园卡刷卡** 启动洗衣及近期订单记录；\n  - 蓝牙机（`blecode` 有值）明确标注 **「蓝牙机 · 暂不支持」** 并禁用启动；微信充值提示回「净享智能洗衣」微信小程序完成（宿舍洗衣卡片右侧保留一键打开微信快捷入口）。\n- **净享 `code` 小白教程升级**：内置 5 步教程与一键复制 AI 指令，直接从电脑微信运行时缓存获取最近一次 `wx.login code` 并按响应 JSON `code=200` 校验后交付，免装代理与证书。\n- **修复「打开易校园 App」误弹系统应用选择器**：点击「打开易校园 App」现直接拉起手机上的易校园（`cn.com.yunma.school.app`），不再弹出全部应用列表。\n\n### 技术细节\n- **净享协议封装（`src/services/jingxiang.ts`）**：\n  - 统一 `POST https://server.ricemiso.com/index.php/small_program/...`，在 `fetch()` 中显式传入 `credentials: 'omit'` 防止 React Native Android 底层 OkHttp `CookieJar` 覆盖手动 `Cookie: PHPSESSID=<code>`；\n  - 自动清洗粘贴内容中的引号、`PHPSESSID=` 前缀与空白符，严格保证 JSON 请求体 `{\"code\": code}` 与请求头 `Cookie: PHPSESSID=<code>` 一致；收到业务码 `401` 自动清除 `SecureStore` 会话并提示重新抓取。\n- **净享页面与引导同步（`src/app/jingxiang.tsx`、`src/app/jingxiang-guide.tsx`、`docs/jingxiang-code-prompt.md`）**：同步新版运行时缓存 `code` 提取提示词（明确按响应 JSON 的 `code` 字段校验，`code=200` 才交付、`401` 不交付，不写死 MMKV 解密实现），全链路统一「`code` 可能只能保存约 7 天」文案。\n- **易校园拉起修复（`src/components/HotWaterPanel.tsx`）**：将不带 `className` 的 `IntentLauncher.startActivityAsync('android.intent.action.MAIN', ...)` 替换为 `IntentLauncher.openApplication(packageName)`（底层调用 `PackageManager.getLaunchIntentForPackage`），彻底消除系统应用选择器弹窗。\n- **发布渠道**：正式版 `v1.1.2`（`versionCode: 17`），更新清单 `official.json` 自动指向 `v1.1.2`。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.2",
+  "published_at": "2026-12-30T05:55:11Z",
   "prerelease": false,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.1.1.apk",
-      "size": 72947584,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.1/changyuantong-1.1.1.apk",
-      "digest": "sha256:cad5ae67801111574821939db1be3fe3165b46cd4c7fe32ca70f558812fbdc9b"
+      "name": "changyuantong-1.1.2.apk",
+      "size": 73000832,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.2/changyuantong-1.1.2.apk",
+      "digest": "sha256:143a27d3be630e870d087c817585a0aaa57fa486f5c0256ecac719f885431cac"
     }
   ]
 }
