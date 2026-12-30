@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.1.2-beta",
-  "name": "常院通 v1.1.2-beta",
-  "body": "### 更新内容\n- **净享智能洗衣原生直连回归（Beta 实测）**：\n  - 修复此前填入 `code` 仍提示失效的问题，支持直接粘贴 7 天有效的净享 `code` 登录并加密存于本机 `SecureStore`；过期时自动清理登录态并提示重新抓取；\n  - 完整支持用户信息与余额展示、按楼栋与洗衣房查看洗衣机空闲/运行状态、单机在线核验、扫码机身二维码（自动提取 `washer_no`）或手动输机号、洗涤模式与价格选择、**净享余额 / 校园卡刷卡** 启动洗衣及近期洗衣订单查询；\n  - 蓝牙机（`blecode` 有值）明确标注 **「蓝牙机 · 暂不支持」** 并禁用启动；微信充值提示回微信小程序完成（卡片右侧保留一键打开微信快捷入口）；\n  - 内置与咕咚同款结构的 **净享 `code` 小白教程**（支持本地工作模式 AI 一键 `Python + mitmproxy` 自动抓包与恢复代理）。\n- **修复「打开易校园 App」误弹系统应用选择器**：点击「打开易校园 App」现可直接拉起手机上的易校园（`cn.com.yunma.school.app`），不再弹出全部应用列表。\n\n### 技术细节\n- **净享请求封装修复（`src/services/jingxiang.ts`）**：\n  - 在 `fetch()` 中显式传入 `credentials: 'omit'`，解决 React Native Android 底层 OkHttp `CookieJar` 覆盖或干扰手动 `Cookie` 请求头的问题；\n  - 统一 `POST https://server.ricemiso.com/index.php/small_program/...`，对输入的 `code` 做自动清洗（去除引号、`PHPSESSID=` 前缀与空白符），确保 JSON 请求体 `{\"code\": code}` 与请求头 `Cookie: PHPSESSID=<code>` 严格使用同一份 `code` 值；收到 `401` 自动清除 `SecureStore` 会话并提示重新抓取。\n- **易校园拉起修复（`src/components/HotWaterPanel.tsx`）**：将原先不带 `className` 的 `IntentLauncher.startActivityAsync('android.intent.action.MAIN', ...)` 替换为 `IntentLauncher.openApplication(packageName)`（底层调用 `PackageManager.getLaunchIntentForPackage`），彻底消除系统应用选择器弹窗。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 16`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.1` 不变。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.1.2-beta",
-  "published_at": "2026-12-29T21:23:54Z",
+  "tag_name": "v1.2.0-beta.1",
+  "name": "常院通 v1.2.0-beta.1",
+  "body": "### 更新内容\n- **饮水机页签新增「青柠生活」原生直连（Beta 尝鲜）**：\n  - 支持填入 `uid` + `security` 票据脱离支付宝原生登录（仅加密存于本机 `SecureStore`，支持两行一键智能粘贴）；票据有效期未知，失效时自动清理登录态并提示重新抓取；\n  - 原生支持查看账号资料、常用饮水机列表（含网点与在线状态）、实时同步余额（单位：元）、**扫码取水**（兼容青柠二维码、`h0.ink` 短链、15/16 位码、`#+15 位` 及 `KLCXKJ` 凯路码）以及 **开始出水 / 结束出水** 控制；\n  - 余额充值仍一键跳转支付宝「青柠生活」小程序完成。\n- **内置 MuMu 模拟器票据抓取引导与 AI 提示词**：新增 5 步教程页与仓库提示词文档，指导在电脑 MuMu 模拟器开启 Root、登录支付宝并打开青柠生活（`2021004164633040`）后，由本地工作模式 AI 自动提取并只读校验票据，严禁触发出水/支付/下单。\n\n### 技术细节\n- **青柠协议客户端（`src/services/qingning.ts`）**：\n  - 后端 `https://smartmgr.hentre.com`，无签名、无 body 加密，普通 JSON；请求头固定 `Authorization: Basic <uid><security>`（`uid` 与 `security` 各 16 位小写 hex 直接拼接，无冒号、无 Base64）；\n  - 统一解析 `{ code, msg, data }`（兜底 `message`），`code === 0` 成功，`code === -99` 判定登录失效并自动清理 `SecureStore`；\n  - 覆盖接口：`GET /acc/view`、`GET /dev/wp/qrcode?id=`、`GET /dev/lst-ali/main`、`GET /dev/lst-ali?dids=`、`GET /dev/wp/billing/balance?did=&sync=true`（余额单位为元），以及 `PUT /dev/wp/billing/start?did=` 与 `PUT /dev/wp/billing/end?did=`（`did` 走 query、body 传 `{}` 不带 `amount`、超时 `28s`，兼容业务码 `0` 与 `-11`）。\n- **界面与抓取文档**：重构 `src/components/WaterDispenserPanel.tsx` 接入原生登录/列表/扫码/启停控制 Sheet；新增 `src/app/qingning-guide.tsx` 与 `docs/qingning-ticket-prompt.md`（定位 `/data/user/0/com.eg.android.AlipayGphone/files/antkv/<支付宝用户ID>/kv/*.antkv` 的 `ta_ext_pla_uid` 与 `ta_ext_pla_security`，只读校验 `/acc/view` 返回 `code=0`）。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 18`），仅更新 `beta.json` 清单，官网正式版清单 `official.json` 保持 `v1.1.2` 不变，官网与夸克均不改动。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.2.0-beta.1",
+  "published_at": "2026-12-30T09:21:13Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.1.2-beta.apk",
-      "size": 73004928,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.1.2-beta/changyuantong-1.1.2-beta.apk",
-      "digest": "sha256:e52ba5d26057ce7a1759e1521e377950031e95a86667eee7028bfdb4e4c0419a"
+      "name": "changyuantong-1.2.0-beta.1.apk",
+      "size": 73054080,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.2.0-beta.1/changyuantong-1.2.0-beta.1.apk",
+      "digest": "sha256:8c4cafaad397d8b195d1a3ac3dcd563d007e02a594d7dcd046e0647544f29e51"
     }
   ]
 }
