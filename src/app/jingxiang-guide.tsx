@@ -24,19 +24,15 @@ import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
 import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
 
-export const JINGXIANG_AI_PROMPT = `请帮我获取「净享智能洗衣」微信小程序的登录凭证（code / PHPSESSID，约 7 天有效，用于常院通原生洗衣）。我在电脑上已经登录电脑微信，并在电脑微信里打开过「净享智能洗衣」小程序。
+export const JINGXIANG_AI_PROMPT = `帮我拿净享智能洗衣的登录 code，只做这一件事。
 
-请务必在本地工作模式（已打开本地工作区/文件夹，可以执行本机命令）下完成；如果你当前是普通对话模式或无法执行本机命令，请先提醒我切换到本地工作模式，不要只给出文字步骤。
-
-请按下面步骤操作：
-1. 检查本机是否安装 Python 和 mitmproxy；如果没有，请帮我安装（pip 可使用阿里云镜像 https://mirrors.aliyun.com/pypi/simple/ ，加 --trusted-host mirrors.aliyun.com）。
-2. 在本机启动 mitmproxy（监听 127.0.0.1:8080），并临时把 Windows 系统代理设置为 127.0.0.1:8080（macOS 请设置对应网络服务的 HTTP/HTTPS 代理）；如果需要安装或信任 mitmproxy 的 CA 证书，请引导我点“是/安装”。
-3. 设置好后告诉我“已开始监听，请在电脑微信里打开或刷新净享智能洗衣小程序”。
-4. 我会在电脑微信里打开或刷新「净享智能洗衣」小程序（进入首页或「我的」页面）。请只查看 server.ricemiso.com 的请求，找到任意一条路径包含 /index.php/small_program/ 的 POST 请求，从请求体 JSON 里提取 code 字段（与请求头 Cookie 里的 PHPSESSID 值一致）。
-5. 把找到的 code 完整发给我（放在代码块里，只要纯字符串，不要带引号、PHPSESSID= 前缀或空格）。
-6. 拿到后请立即：恢复系统代理为原来的设置、关闭 mitmproxy、删除临时安装的 CA 证书，并明确告诉我“已恢复代理”。
-
-安全要求：只在本地处理，不要上传到任何地方，也不要在公开页面输出我的请求内容；除了 code 之外，不要展示我的其他 Cookie、账号信息或聊天数据。`
+电脑微信打开净享小程序，点「我的」确认已登录。
+打开微信小程序缓存目录，定位净享 appid wxea0615da71c525ee。
+查微信运行时 usrmmkvstorage1 的 cache|login，取最近一次 wx.login code。
+只看净享，不看其他小程序和聊天内容。
+验证：POST https://server.ricemiso.com/index.php/small_program/user/info，body {"code":"<code>"}，Cookie PHPSESSID=<code>，返回 code=200 才交付。
+交付只发 code 一行，我填常院通净享输入框。code 约 7 天有效，过期重取。
+不要展示其他账号信息，完成后关闭相关窗口。`
 
 interface GuideStep {
   no: number
@@ -49,77 +45,58 @@ interface GuideStep {
 const STEPS: GuideStep[] = [
   {
     no: 1,
-    title: '在电脑上登录微信，打开「净享智能洗衣」小程序',
+    title: '在电脑上登录微信，打开「净享智能洗衣」并点「我的」',
     lead: '先准备一台电脑，打开并登录电脑微信。',
     details: [
-      '在电脑微信里搜索「净享智能洗衣」并打开小程序。',
-      '看到首页或「我的」页面能正常显示余额，就说明登录状态正常。把这个窗口留在桌面，先不要关闭。',
+      '在电脑微信里搜索并打开「净享智能洗衣」小程序。',
+      '点击小程序里的「我的」，确认能正常看到个人账号/余额，确保本机运行时缓存里已写入最近一次 wx.login code。',
     ],
-    tip: '全程只需要电脑微信保持登录，不用在手机上配置代理。',
+    tip: '全程不需要安装代理工具或信任证书，只要在电脑微信里打开净享并确认已登录即可。',
   },
   {
     no: 2,
     title: '在手机上复制「给 AI 的指令」',
     lead: '在当前页面顶部或底部点一下「复制给 AI 的指令」。',
     details: [
-      '点击「复制给 AI 的指令」，提示已复制后，通过微信「文件传输助手」把整段指令发到电脑。',
-      '指令里已经写好了 Python / mitmproxy 自动安装、监听、提取 code 与结束后恢复代理的全部步骤和安全要求，不需要自己改字。',
+      '点击「复制给 AI 的指令」，通过微信「文件传输助手」把整段指令发到电脑。',
+      '指令已写明净享 appid（wxea0615da71c525ee）、缓存定位路径（usrmmkvstorage1 的 cache|login）以及 user/info 校验条件，无需改动。',
     ],
   },
   {
     no: 3,
-    title: '在电脑上打开 AI 助手，进入「本地工作模式」',
+    title: '在电脑上打开 AI 助手，进入「本地工作模式」发送指令',
     lead: '推荐 Qoder 桌面版 / Cursor / Antigravity 等支持本机命令的 AI；必须使用本地工作模式，不要用普通「对话」。',
     details: [
-      '在电脑上打开能执行本地命令的 AI 助手，选择「打开本地文件夹 / 工作区」，进入「本地工作模式」；不要点进普通网页聊天或纯对话入口。',
-      '在本地工作模式的输入框里粘贴刚才复制的指令（Ctrl + V），然后点发送。',
-      '发送后 AI 会自动检查电脑环境并开始操作，耐心等待，不要关闭 AI 窗口。',
+      '在电脑上打开能读取本机文件与执行命令的 AI 助手，进入「本地工作模式 / 工作区」。',
+      '粘贴刚才复制的指令（Ctrl + V）并发送；若 AI 询问是否允许读取微信小程序缓存目录或发起验证请求，点「允许」即可。',
     ],
-    tip: '必须使用本地工作模式 / 工作区：普通对话模式无法执行本机命令，也不能安装 mitmproxy 或修改系统代理。',
+    tip: '普通网页对话无法访问电脑上的微信小程序缓存目录，也无法替你校验 code 是否有效。',
   },
   {
     no: 4,
-    title: '按 AI 提示允许安装和信任证书',
-    lead: 'AI 可能会自动安装 Python、mitmproxy，或弹出证书/权限确认。',
+    title: '等待 AI 自动定位缓存并验证 code=200',
+    lead: 'AI 会只查看净享（wxea0615da71c525ee），不查看其他小程序和聊天内容。',
     details: [
-      '系统弹窗一律点「是」「允许」「安装」；如果 AI 询问“是否允许执行命令”，同样选「允许」或「同意」。',
-      '当 AI 回复“已开始监听，请在电脑微信里打开或刷新净享智能洗衣小程序”时，进入下一步。',
+      'AI 会从微信运行时 usrmmkvstorage1 的 cache|login 中读取最近一次 wx.login code。',
+      '随后 AI 会自动请求 POST https://server.ricemiso.com/index.php/small_program/user/info 验证返回 code=200，确认可用后只发给你一行纯 code 字符串。',
     ],
   },
   {
     no: 5,
-    title: '在电脑微信里刷新「净享智能洗衣」小程序',
-    lead: '让小程序重新请求一次 server.ricemiso.com，AI 才能抓到 code。',
+    title: '把 code 发到手机并粘贴回常院通登录',
+    lead: '将 AI 交付的那一行 code 复制到手机剪贴板。',
     details: [
-      '切回电脑微信里的「净享智能洗衣」小程序，点一下「我的」或下拉刷新首页（也可关闭后重新打开小程序）。',
-      '加载完成后，AI 会自动从 POST 请求的 JSON body（code 字段）和 Cookie（PHPSESSID）里提取凭证并回复你。',
+      '通过电脑微信「文件传输助手」把这行 code 发到手机，在手机上长按复制。',
+      '回到常院通「净享智能洗衣」登录页，点输入框旁的粘贴按钮填入，点击「验证并登录」即可使用原生洗衣机列表、扫码启动与订单查询。',
     ],
-  },
-  {
-    no: 6,
-    title: '复制 code 发到手机并粘贴登录',
-    lead: 'AI 会在代码块里发给你一整行纯字符串。',
-    details: [
-      '复制 AI 回复里的整行 code，通过电脑微信「文件传输助手」发到手机，在手机上长按消息点「复制」。',
-      '回到常院通「净享智能洗衣」登录页，点输入框旁的粘贴按钮填入，点击「验证并登录」即可使用原生列表、扫码洗衣与订单查询。',
-    ],
-    tip: '服务端认可的 code 有效期约 7 天；到期提示失效后按本教程重新抓取粘贴即可。',
-  },
-  {
-    no: 7,
-    title: '确认 AI 已恢复电脑代理并清理证书',
-    lead: '抓包用的代理和证书只是临时的，用完务必确认已恢复。',
-    details: [
-      '查看电脑上 AI 助手是否已回复“已恢复代理”；如果还没恢复，发送一句：“code 已拿到，请帮我恢复系统代理、关闭 mitmproxy，并删除临时证书。”',
-      '如果电脑突然打不开网页：打开 Windows 设置 → 网络和 Internet → 代理，关闭「使用代理服务器」。',
-    ],
+    tip: 'code 可能只能保存约 7 天，过期后常院通会提示登录失效，届时按本教程重新抓取一次即可。',
   },
 ]
 
 const FAQS = [
   {
-    q: 'code 大概多久会过期？过期了怎么办？',
-    a: '服务端对同一个 code / PHPSESSID 保持约 7 天有效。过期后常院通会自动清除登录态并提示重新抓取，按本教程重抓一次粘贴即可。',
+    q: 'code 能用多久？过期了怎么办？',
+    a: 'code 可能只能保存约 7 天。过期后常院通会自动清理登录态并提示失效，重新在电脑微信打开净享并按本教程重新抓取粘贴即可。',
   },
   {
     q: '为什么不能直接在常院通里用微信充值？',
@@ -127,7 +104,7 @@ const FAQS = [
   },
   {
     q: '列表里标着「蓝牙机 · 暂不支持」是什么意思？',
-    a: '带有 blecode 的机型需要通过蓝牙近场下发指令启动，目前 Beta 版暂未适配净享蓝牙协议，已标注并禁用以防误扣费；非蓝牙联网机型可直接余额/校园卡启动。',
+    a: '带有 blecode 的机型需要通过蓝牙近场下发指令启动，当前 Beta 版暂未适配净享蓝牙协议，已标注并禁用以防误扣费；非蓝牙联网机型可直接余额/校园卡启动。',
   },
 ]
 
@@ -170,7 +147,7 @@ export default function JingxiangGuideScreen() {
         </PressableScale>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.topTitle}>获取净享 code 教程</Text>
-          <Text style={styles.topSub}>电脑微信 + AI 本地工作模式 · 约 7 天有效</Text>
+          <Text style={styles.topSub}>电脑微信运行时缓存 · 约 7 天有效</Text>
         </View>
       </View>
 
@@ -190,14 +167,14 @@ export default function JingxiangGuideScreen() {
             用电脑微信 + AI 助手{'\n'}一步步拿到净享登录 code
           </Text>
           <Text style={styles.heroSub}>
-            跟着下面 7 步操作，大约 3 分钟；AI 在本机自动完成抓包、提取与恢复代理。
+            免装代理与证书！跟着下面 5 步，AI 直接从电脑微信运行时缓存提取最近一次 wx.login code 并验证可用后交付。
           </Text>
           <View style={styles.heroPills}>
             <View style={styles.heroPill}>
-              <Text style={styles.heroPillText}>7 步 · 约 3 分钟</Text>
+              <Text style={styles.heroPillText}>5 步 · 约 1 分钟</Text>
             </View>
             <View style={styles.heroPill}>
-              <Text style={styles.heroPillText}>服务端 7 天有效</Text>
+              <Text style={styles.heroPillText}>约 7 天有效</Text>
             </View>
             <View style={styles.heroPill}>
               <Text style={styles.heroPillText}>仅加密存在本机</Text>
@@ -214,7 +191,7 @@ export default function JingxiangGuideScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.prepareLabel}>一台电脑</Text>
               <Text style={styles.prepareText}>
-                已登录电脑微信，用来打开「净享智能洗衣」小程序。
+                已登录电脑微信，并打开「净享智能洗衣」点过「我的」确认已登录。
               </Text>
             </View>
           </View>
@@ -225,7 +202,7 @@ export default function JingxiangGuideScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.prepareLabel}>电脑上的 AI 助手</Text>
               <Text style={styles.prepareText}>
-                推荐 Qoder 桌面版等支持本地命令的 AI，并切换到「本地工作模式 / 工作区」，不要用普通对话。
+                推荐 Qoder 桌面版等支持本地文件与命令的 AI，并切换到「本地工作模式 / 工作区」，不要用普通对话。
               </Text>
             </View>
           </View>
@@ -243,7 +220,7 @@ export default function JingxiangGuideScreen() {
           <View style={styles.safetyNote}>
             <ShieldCheck size={15} color={colors.green} />
             <Text style={styles.safetyNoteText}>
-              全程只在你自己的电脑本地处理；拿到 code 后 AI 会恢复系统代理、关闭 mitmproxy 并删除临时证书，凭证仅保存在本机 SecureStore。
+              全程只在你自己的电脑本地处理，只看净享小程序（wxea0615da71c525ee），不看其他小程序或聊天内容；凭证仅加密保存在本机 SecureStore。
             </Text>
           </View>
         </View>
@@ -255,7 +232,7 @@ export default function JingxiangGuideScreen() {
               必须使用 AI 的「本地工作模式」，不要使用普通「对话」
             </Text>
             <Text style={styles.modeNoteText}>
-              普通对话模式无法执行本机命令，不能安装 mitmproxy 或修改系统代理。请使用支持本地工作区的 AI 助手（如 Qoder 桌面版），打开本地文件夹后发送指令。
+              普通对话模式无法读取你电脑上的微信小程序缓存目录，也无法自动请求接口验证 code=200。请使用支持本地工作区的 AI 助手（如 Qoder 桌面版），打开本地文件夹后发送指令。
             </Text>
           </View>
         </View>

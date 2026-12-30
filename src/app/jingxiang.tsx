@@ -490,8 +490,17 @@ export default function JingxiangScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>粘贴净享 code 登录</Text>
-                <Text style={styles.cardSub}>服务端 7 天有效 · 加密存于本机 SecureStore</Text>
+                <Text style={styles.cardSub}>
+                  code 可能只能保存约 7 天，过期后需重新抓取登录
+                </Text>
               </View>
+            </View>
+
+            <View style={styles.rechargeNotice}>
+              <AlertTriangle size={13} color={colors.amber} />
+              <Text style={styles.rechargeNoticeText}>
+                提示：净享登录 code 可能只能保存约 7 天（加密存于本机 SecureStore），过期后需重新抓取登录。
+              </Text>
             </View>
 
             <Text style={styles.fieldLabel}>净享会话 code（PHPSESSID）</Text>
@@ -580,7 +589,7 @@ export default function JingxiangScreen() {
             <View style={styles.rechargeNotice}>
               <AlertTriangle size={13} color={colors.amber} />
               <Text style={styles.rechargeNoticeText}>
-                微信支付与在线充值需在微信小程序完成；余额不足请先回「净享智能洗衣」小程序充值，再回常院通用余额或校园卡启动。
+                登录 code 可能只能保存约 7 天，过期后需重新抓取登录；微信充值需回「净享智能洗衣」微信小程序完成。
               </Text>
             </View>
 
