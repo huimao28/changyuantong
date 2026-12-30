@@ -9,7 +9,7 @@
 打开微信小程序缓存目录，定位净享 appid wxea0615da71c525ee。
 查微信运行时 usrmmkvstorage1 的 cache|login，取最近一次 wx.login code。
 只看净享，不看其他小程序和聊天内容。
-验证：POST https://server.ricemiso.com/index.php/small_program/user/info，body {"code":"<code>"}，Cookie PHPSESSID=<code>，返回 code=200 才交付。
-交付只发 code 一行，我填常院通净享输入框。code 约 7 天有效，过期重取。
+验证：POST https://server.ricemiso.com/index.php/small_program/user/info，body {"code":"<code>"}，Cookie PHPSESSID=<code>，注意判断响应 JSON 中的 code 字段（HTTP 状态码永远是 200），JSON 的 code=200 才交付，401 不要交付。
+交付只发 code 一行，我填常院通净享输入框。code 可能只能保存约 7 天，过期重取。
 不要展示其他账号信息，完成后关闭相关窗口。
 ```

@@ -65,7 +65,7 @@ export interface JingxiangOrder {
 }
 
 export class JingxiangAuthError extends Error {
-  constructor(message = '净享登录凭证（约 7 天有效）已过期，请重新抓取 code 后登录。') {
+  constructor(message = '净享登录凭证（code 可能只能保存约 7 天）已过期，请重新抓取后登录。') {
     super(message)
     this.name = 'JingxiangAuthError'
   }
@@ -193,7 +193,7 @@ export async function postJingxiang<T = unknown>(
         await clearJingxiangSession()
       }
       throw new JingxiangAuthError(
-        desc ? `${desc}（code 约 7 天有效，请重新抓取后登录）` : undefined,
+        desc ? `${desc}（code 可能只能保存约 7 天，过期后需重新抓取登录）` : undefined,
       )
     }
 

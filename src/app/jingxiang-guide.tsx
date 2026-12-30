@@ -30,8 +30,8 @@ export const JINGXIANG_AI_PROMPT = `帮我拿净享智能洗衣的登录 code，
 打开微信小程序缓存目录，定位净享 appid wxea0615da71c525ee。
 查微信运行时 usrmmkvstorage1 的 cache|login，取最近一次 wx.login code。
 只看净享，不看其他小程序和聊天内容。
-验证：POST https://server.ricemiso.com/index.php/small_program/user/info，body {"code":"<code>"}，Cookie PHPSESSID=<code>，返回 code=200 才交付。
-交付只发 code 一行，我填常院通净享输入框。code 约 7 天有效，过期重取。
+验证：POST https://server.ricemiso.com/index.php/small_program/user/info，body {"code":"<code>"}，Cookie PHPSESSID=<code>，注意判断响应 JSON 中的 code 字段（HTTP 状态码永远是 200），JSON 的 code=200 才交付，401 不要交付。
+交付只发 code 一行，我填常院通净享输入框。code 可能只能保存约 7 天，过期重取。
 不要展示其他账号信息，完成后关闭相关窗口。`
 
 interface GuideStep {
@@ -74,11 +74,11 @@ const STEPS: GuideStep[] = [
   },
   {
     no: 4,
-    title: '等待 AI 自动定位缓存并验证 code=200',
+    title: '等待 AI 自动定位缓存并验证 JSON code=200',
     lead: 'AI 会只查看净享（wxea0615da71c525ee），不查看其他小程序和聊天内容。',
     details: [
       'AI 会从微信运行时 usrmmkvstorage1 的 cache|login 中读取最近一次 wx.login code。',
-      '随后 AI 会自动请求 POST https://server.ricemiso.com/index.php/small_program/user/info 验证返回 code=200，确认可用后只发给你一行纯 code 字符串。',
+      '随后 AI 会自动请求 POST https://server.ricemiso.com/index.php/small_program/user/info，按响应 JSON 的 code 字段校验（HTTP 永远为 200），确认 JSON code=200 而非 401 后，只发给你一行纯 code 字符串。',
     ],
   },
   {
@@ -147,7 +147,7 @@ export default function JingxiangGuideScreen() {
         </PressableScale>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.topTitle}>获取净享 code 教程</Text>
-          <Text style={styles.topSub}>电脑微信运行时缓存 · 约 7 天有效</Text>
+          <Text style={styles.topSub}>电脑微信运行时缓存 · code 可能只能保存约 7 天</Text>
         </View>
       </View>
 
@@ -174,7 +174,7 @@ export default function JingxiangGuideScreen() {
               <Text style={styles.heroPillText}>5 步 · 约 1 分钟</Text>
             </View>
             <View style={styles.heroPill}>
-              <Text style={styles.heroPillText}>约 7 天有效</Text>
+              <Text style={styles.heroPillText}>可能只能保存约 7 天</Text>
             </View>
             <View style={styles.heroPill}>
               <Text style={styles.heroPillText}>仅加密存在本机</Text>
