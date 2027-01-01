@@ -17,7 +17,7 @@ import {
   WashingMachine,
   Zap,
 } from 'lucide-react-native'
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   GlassSurface,
@@ -57,6 +57,8 @@ import {
   findLiveAndNext,
   type SessionSlot,
 } from '../../utils/schedule'
+
+const MASCOT_AVATAR = require('../../../assets/ai-mascot-avatar.jpg')
 
 function formatClock(date: Date) {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
@@ -479,6 +481,36 @@ function TodayScreenBody() {
             </View>
           </PaperLedger>
 
+          <PressableScale
+            scaleTo={0.985}
+            onPress={() => router.push('/ai-assistant')}
+            style={styles.aiCardTouch}
+            accessibilityRole="button"
+            accessibilityLabel="打开常小桃 AI 助手"
+          >
+            <GlassSurface
+              blur={false}
+              style={styles.aiCard}
+              contentStyle={styles.aiCardContent}
+            >
+              <Image source={MASCOT_AVATAR} style={styles.aiCardAvatar} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={styles.aiCardTitleRow}>
+                  <Text style={[styles.aiCardTitle, { color: colors.text }]}>常小桃</Text>
+                  <View style={[styles.aiCardBadge, { backgroundColor: colors.indigoSoft }]}>
+                    <Text style={[styles.aiCardBadgeText, { color: colors.indigo }]}>
+                      AI 助手
+                    </Text>
+                  </View>
+                </View>
+                <Text style={[styles.aiCardSub, { color: colors.muted }]} numberOfLines={1}>
+                  问课表、查天气、看余额，支持中转与自备 Key
+                </Text>
+              </View>
+              <ChevronRight size={16} color={colors.subtle} />
+            </GlassSurface>
+          </PressableScale>
+
           <PaperSectionHeader title="快捷操作" note="常用服务" />
           <View style={styles.quickRow}>
             {quickActions.map((item) => {
@@ -639,6 +671,45 @@ function TodayScreenBody() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   content: { paddingHorizontal: PAPER_SPACE.lg },
+  aiCardTouch: { marginTop: 14 },
+  aiCard: { borderRadius: 22 },
+  aiCardContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  aiCardAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FAF4EC',
+  },
+  aiCardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  aiCardTitle: {
+    fontSize: 15,
+    fontFamily: PAPER_SERIF_FONT,
+    fontWeight: '800',
+  },
+  aiCardBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  aiCardBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  aiCardSub: {
+    marginTop: 2,
+    fontSize: 11.5,
+    fontFamily: PAPER_BODY_FONT,
+  },
   headerRightRow: {
     flexDirection: 'row',
     alignItems: 'center',

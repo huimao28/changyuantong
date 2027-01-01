@@ -3,15 +3,18 @@ import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
   ChevronUp,
   Cloud,
   Droplets,
   Eye,
   Gauge,
+  KeyRound,
   MapPin,
   RefreshCw,
   Shirt,
+  SlidersHorizontal,
   Sun,
   Sunrise,
   Sunset,
@@ -26,6 +29,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -39,6 +43,7 @@ import Svg, {
 } from 'react-native-svg'
 import { PressableScale } from '../components/PressableScale'
 import { showToast } from '../components/Toast'
+import { Sheet } from '../components/ui'
 import { WeatherIcon } from '../components/WeatherIcon'
 import { formatRelativeTime } from '../components/WeatherInline'
 import { WeatherScene } from '../components/WeatherScene'
@@ -48,6 +53,14 @@ import {
   fetchAirQuality,
   WEATHER_TEXT,
 } from '../services/weather'
+import {
+  getWeatherSourceMeta,
+  readWeatherApiKeys,
+  saveWeatherApiKeys,
+  WEATHER_SOURCES,
+  type WeatherApiKeys,
+  type WeatherSourceId,
+} from '../services/weatherSources'
 import { useApp } from '../state/AppProvider'
 import { useTheme } from '../state/ThemeProvider'
 import type { ThemeColors } from '../theme'
@@ -359,6 +372,77 @@ export default function WeatherDetailScreen() {
   const [expandedIso, setExpandedIso] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
+  // 天气源选择抽屉
+  const [sourceSheetOpen, setSourceSheetOpen] = useState(false)
+  const [apiKeys, setApiKeys] = useState<WeatherApiKeys>({
+    qweatherHost: '',
+    qweatherKey: '',
+    openWeatherKey: '',
+  })
+  const [editingKeyFor, setEditingKeyFor] = useState<'qweather' | 'openweather' | null>(null)
+  const [draftQwHost, setDraftQwHost] = useState('')
+  const [draftQwKey, setDraftQwKey] = useState('')
+  const [draftOwKey, setDraftOwKey] = useState('')
+  const [savingKey, setSavingKey] = useState(false)
+
+  const openSourceSheet = useCallback(() => {
+    setEditingKeyFor(null)
+    setSourceSheetOpen(true)
+    void readWeatherApiKeys().then((keys) => {
+      setApiKeys(keys)
+      setDraftQwHost(keys.qweatherHost)
+      setDraftQwKey(keys.qweatherKey)
+      setDraftOwKey(keys.openWeatherKey)
+    })
+  }, [])
+
+  const selectSource = useCallback(
+    (id: WeatherSourceId) => {
+      if (id === 'qweather' && (!apiKeys.qweatherHost.trim() || !apiKeys.qweatherKey.trim())) {
+        setEditingKeyFor('qweather')
+        return
+      }
+      if (id === 'openweather' && !apiKeys.openWeatherKey.trim()) {
+        setEditingKeyFor('openweather')
+        return
+      }
+      weather.setSource(id)
+      setSourceSheetOpen(false)
+      showToast(`已切换天气源：${getWeatherSourceMeta(id).shortName}`)
+    },
+    [apiKeys.openWeatherKey, apiKeys.qweatherHost, apiKeys.qweatherKey, weather],
+  )
+
+  const saveKeyAndSelect = useCallback(
+    async (id: 'qweather' | 'openweather') => {
+      if (savingKey) return
+      if (id === 'qweather' && (!draftQwHost.trim() || !draftQwKey.trim())) {
+        showToast('请完整填写和风天气 API Host 与 API Key')
+        return
+      }
+      if (id === 'openweather' && !draftOwKey.trim()) {
+        showToast('请填写 OpenWeather API Key')
+        return
+      }
+      setSavingKey(true)
+      try {
+        const next = await saveWeatherApiKeys(
+          id === 'qweather'
+            ? { qweatherHost: draftQwHost, qweatherKey: draftQwKey }
+            : { openWeatherKey: draftOwKey },
+        )
+        setApiKeys(next)
+        setEditingKeyFor(null)
+        weather.setSource(id)
+        setSourceSheetOpen(false)
+        showToast(`已保存 Key 并切换至 ${getWeatherSourceMeta(id).shortName}`)
+      } finally {
+        setSavingKey(false)
+      }
+    },
+    [draftOwKey, draftQwHost, draftQwKey, savingKey, weather],
+  )
+
   const loadAqi = useCallback(async (signal?: AbortSignal) => {
     const data = await fetchAirQuality(SCHOOL_LOCATION, signal)
     if (!signal?.aborted) {
@@ -524,18 +608,28 @@ export default function WeatherDetailScreen() {
               </Text>
             </View>
 
-            <PressableScale
-              onPress={handleRefresh}
-              style={styles.heroCircleBtn}
-              hitSlop={8}
-              accessibilityLabel="刷新天气"
-            >
-              {refreshing || weather.status === 'loading' ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <RefreshCw size={17} color="#fff" />
-              )}
-            </PressableScale>
+            <View style={styles.topRightActions}>
+              <PressableScale
+                onPress={openSourceSheet}
+                style={styles.heroCircleBtn}
+                hitSlop={8}
+                accessibilityLabel="切换天气源"
+              >
+                <SlidersHorizontal size={16} color="#fff" />
+              </PressableScale>
+              <PressableScale
+                onPress={handleRefresh}
+                style={styles.heroCircleBtn}
+                hitSlop={8}
+                accessibilityLabel="刷新天气"
+              >
+                {refreshing || weather.status === 'loading' ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <RefreshCw size={17} color="#fff" />
+                )}
+              </PressableScale>
+            </View>
           </View>
 
           {/* 核心实况温度区 */}
@@ -578,6 +672,11 @@ export default function WeatherDetailScreen() {
 
         {/* Material 3 Expressive 内容卡片区 */}
         <View style={styles.cardsWrap}>
+          {weather.error ? (
+            <PressableScale onPress={openSourceSheet} style={styles.noticeBanner}>
+              <Text style={styles.noticeBannerText}>{weather.error}</Text>
+            </PressableScale>
+          ) : null}
           {/* 1. 24 小时逐时预报（带 SVG 温度趋势曲线） */}
           <View style={styles.m3Card}>
             <View style={styles.cardHeader}>
@@ -1026,11 +1125,188 @@ export default function WeatherDetailScreen() {
             </View>
           </View>
 
-          <Text style={styles.footerNote}>
-            气象数据来源：{weather.source || 'Open-Meteo'} · 空气质量来源：Open-Meteo Air Quality（{mode === 'dark' ? '深色' : '浅色'}模式）
-          </Text>
+          <PressableScale onPress={openSourceSheet} style={{ paddingVertical: 4 }}>
+            <Text style={styles.footerNote}>
+              当前天气源：{weather.source || getWeatherSourceMeta(weather.sourceId).shortName}（点击切换） · 空气质量：Open-Meteo Air Quality（{mode === 'dark' ? '深色' : '浅色'}模式）
+            </Text>
+          </PressableScale>
         </View>
       </ScrollView>
+
+      <Sheet
+        visible={sourceSheetOpen}
+        onClose={() => setSourceSheetOpen(false)}
+        title="选择天气源"
+        subtitle="固定定位常德学院坐标，切换后立即生效并记住选择"
+      >
+        <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
+          <Text style={styles.sheetGroupLabel}>免费免 Key（开箱即用）</Text>
+          <View style={styles.sourceList}>
+            {WEATHER_SOURCES.filter((s) => !s.requiresKey).map((item) => {
+              const active = weather.sourceId === item.id
+              return (
+                <PressableScale
+                  key={item.id}
+                  onPress={() => selectSource(item.id)}
+                  style={[
+                    styles.sourceRow,
+                    active && {
+                      backgroundColor: colors.indigoSoft,
+                      borderColor: colors.indigo,
+                    },
+                  ]}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={styles.sourceTitleRow}>
+                      <Text
+                        style={[
+                          styles.sourceName,
+                          active && { color: colors.indigo },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {item.name}
+                      </Text>
+                      <View style={styles.sourceTagPill}>
+                        <Text style={styles.sourceTagText}>{item.tag}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.sourceDesc}>{item.desc}</Text>
+                  </View>
+                  {active ? <Check size={17} color={colors.indigo} /> : null}
+                </PressableScale>
+              )
+            })}
+          </View>
+
+          <Text style={[styles.sheetGroupLabel, { marginTop: 14 }]}>
+            自备免费 Key（仅加密存于本机 SecureStore）
+          </Text>
+          <View style={styles.sourceList}>
+            {WEATHER_SOURCES.filter((s) => s.requiresKey).map((item) => {
+              const active = weather.sourceId === item.id
+              const configured =
+                item.id === 'qweather'
+                  ? Boolean(apiKeys.qweatherHost.trim() && apiKeys.qweatherKey.trim())
+                  : Boolean(apiKeys.openWeatherKey.trim())
+              const isEditing = editingKeyFor === item.id
+
+              return (
+                <View
+                  key={item.id}
+                  style={[
+                    styles.sourceCardWrap,
+                    active && {
+                      backgroundColor: colors.indigoSoft,
+                      borderColor: colors.indigo,
+                    },
+                  ]}
+                >
+                  <PressableScale
+                    onPress={() => selectSource(item.id)}
+                    style={styles.sourceRowInner}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <View style={styles.sourceTitleRow}>
+                        <Text
+                          style={[
+                            styles.sourceName,
+                            active && { color: colors.indigo },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.name}
+                        </Text>
+                        <View
+                          style={[
+                            styles.sourceTagPill,
+                            configured && { backgroundColor: colors.greenSoft },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.sourceTagText,
+                              configured && { color: colors.green },
+                            ]}
+                          >
+                            {configured ? '已配置' : '未配置'}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text style={styles.sourceDesc}>{item.desc}</Text>
+                    </View>
+                    <PressableScale
+                      onPress={() =>
+                        setEditingKeyFor(
+                          isEditing
+                            ? null
+                            : (item.id as 'qweather' | 'openweather'),
+                        )
+                      }
+                      style={styles.keyEditBtn}
+                    >
+                      <KeyRound size={13} color={colors.indigo} />
+                      <Text style={styles.keyEditText}>
+                        {isEditing ? '收起' : configured ? '改 Key' : '配置'}
+                      </Text>
+                    </PressableScale>
+                  </PressableScale>
+
+                  {isEditing ? (
+                    <View style={styles.keyFormBox}>
+                      {item.id === 'qweather' ? (
+                        <>
+                          <TextInput
+                            value={draftQwHost}
+                            onChangeText={setDraftQwHost}
+                            placeholder="API Host（如 xxxx.qweatherapi.com）"
+                            placeholderTextColor={colors.subtle}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            style={styles.keyInput}
+                          />
+                          <TextInput
+                            value={draftQwKey}
+                            onChangeText={setDraftQwKey}
+                            placeholder="和风天气 API Key"
+                            placeholderTextColor={colors.subtle}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            secureTextEntry
+                            style={styles.keyInput}
+                          />
+                        </>
+                      ) : (
+                        <TextInput
+                          value={draftOwKey}
+                          onChangeText={setDraftOwKey}
+                          placeholder="OpenWeather 免费 API Key"
+                          placeholderTextColor={colors.subtle}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          secureTextEntry
+                          style={styles.keyInput}
+                        />
+                      )}
+                      <PressableScale
+                        onPress={() =>
+                          void saveKeyAndSelect(item.id as 'qweather' | 'openweather')
+                        }
+                        disabled={savingKey}
+                        style={[styles.saveKeyBtn, savingKey && { opacity: 0.65 }]}
+                      >
+                        <Text style={styles.saveKeyText}>
+                          {savingKey ? '保存中…' : '保存并切换'}
+                        </Text>
+                      </PressableScale>
+                    </View>
+                  ) : null}
+                </View>
+              )
+            })}
+          </View>
+        </ScrollView>
+      </Sheet>
     </View>
   )
 }
@@ -1040,6 +1316,124 @@ function createStyles(colors: ThemeColors) {
     root: {
       flex: 1,
       backgroundColor: colors.background,
+    },
+    topRightActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    noticeBanner: {
+      borderRadius: 16,
+      backgroundColor: 'rgba(217, 119, 6, 0.14)',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    noticeBannerText: {
+      color: colors.text,
+      fontSize: 12,
+      lineHeight: 18,
+      fontWeight: '600',
+    },
+    sheetGroupLabel: {
+      color: colors.muted,
+      fontSize: 11.5,
+      fontWeight: '700',
+      marginBottom: 8,
+    },
+    sourceList: {
+      gap: 8,
+    },
+    sourceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 13,
+      paddingVertical: 12,
+      borderRadius: 18,
+      backgroundColor: colors.surfaceAlt,
+      borderWidth: 1,
+      borderColor: 'transparent',
+    },
+    sourceCardWrap: {
+      borderRadius: 18,
+      backgroundColor: colors.surfaceAlt,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      overflow: 'hidden',
+    },
+    sourceRowInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 13,
+      paddingVertical: 12,
+    },
+    sourceTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    sourceName: {
+      color: colors.text,
+      fontSize: 13.5,
+      fontWeight: '800',
+    },
+    sourceTagPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 2.5,
+      borderRadius: 999,
+      backgroundColor: colors.surface,
+    },
+    sourceTagText: {
+      color: colors.muted,
+      fontSize: 10,
+      fontWeight: '700',
+    },
+    sourceDesc: {
+      marginTop: 4,
+      color: colors.muted,
+      fontSize: 11.5,
+      lineHeight: 16,
+    },
+    keyEditBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      height: 30,
+      borderRadius: 999,
+      backgroundColor: colors.surface,
+    },
+    keyEditText: {
+      color: colors.indigo,
+      fontSize: 11.5,
+      fontWeight: '700',
+    },
+    keyFormBox: {
+      paddingHorizontal: 13,
+      paddingBottom: 13,
+      gap: 8,
+    },
+    keyInput: {
+      height: 40,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      backgroundColor: colors.surface,
+      color: colors.text,
+      fontSize: 12.5,
+    },
+    saveKeyBtn: {
+      height: 38,
+      borderRadius: 999,
+      backgroundColor: colors.indigo,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveKeyText: {
+      color: colors.onAccent,
+      fontSize: 12.5,
+      fontWeight: '700',
     },
     heroWrap: {
       minHeight: 326,

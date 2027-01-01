@@ -204,6 +204,7 @@ export interface ForecastData {
   minutelySummary?: string
   updatedAt: number
   source: string
+  sourceId?: string
   locationKey: string
 }
 
@@ -214,6 +215,7 @@ export function weatherLocationKey(location: WeatherLocation): string {
 export async function fetchWeather(
   location: WeatherLocation,
   signal?: AbortSignal,
+  options?: { model?: string; sourceLabel?: string },
 ): Promise<ForecastData> {
   const params = new URLSearchParams({
     latitude: location.lat.toFixed(4),
@@ -227,6 +229,9 @@ export async function fetchWeather(
     timezone: 'auto',
     forecast_days: '16',
   })
+  if (options?.model) {
+    params.set('models', options.model)
+  }
   const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, {
     signal,
   })
@@ -360,7 +365,7 @@ export async function fetchWeather(
     days,
     observedAt: Date.parse(raw.current.time),
     updatedAt: Date.now(),
-    source: 'Open-Meteo',
+    source: options?.sourceLabel || 'Open-Meteo',
     locationKey: weatherLocationKey(location),
   }
 }

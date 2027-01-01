@@ -18,10 +18,6 @@ import {
 
 import { QWEATHER_API_HOST } from '../config/weather'
 
-const HOST = `https://${QWEATHER_API_HOST.trim()
-  .replace(/^https?:\/\//, '')
-  .replace(/\/+$/, '')}`
-
 interface V1Text {
   text: string
   code: string
@@ -312,21 +308,6 @@ async function readJson<T>(res: Response, label: string): Promise<T> {
   return data
 }
 
-async function getJson<T>(
-  path: string,
-  key: string,
-  signal?: AbortSignal,
-): Promise<T> {
-  const res = await fetch(`${HOST}${path}`, {
-    signal,
-    headers: {
-      Accept: 'application/json',
-      'X-QW-Api-Key': key,
-    },
-  })
-  return readJson<T>(res, '')
-}
-
 function buildForecast(
   location: WeatherLocation,
   current: CurrentWeather,
@@ -536,31 +517,39 @@ export async function fetchQWeather(
   location: WeatherLocation,
   key: string,
   signal?: AbortSignal,
+  hostOverride?: string,
 ): Promise<ForecastData> {
-  if (!QWEATHER_API_HOST.trim()) {
+  const resolvedHost = (hostOverride?.trim() || QWEATHER_API_HOST.trim())
+    .replace(/^https?:\/\//, '')
+    .replace(/\/+$/, '')
+  if (!resolvedHost) {
     throw new Error('和风天气未配置 API Host')
   }
+  const baseUrl = `https://${resolvedHost}`
   const lat = location.lat.toFixed(2)
   const lon = location.lon.toFixed(2)
   const v1 = `/weather/v1`
 
+  const fetchCustomJson = async <T,>(path: string): Promise<T> => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      signal,
+      headers: {
+        Accept: 'application/json',
+        'X-QW-Api-Key': key,
+      },
+    })
+    return readJson<T>(res, '')
+  }
+
   try {
     // 分钟级降水（minutely/5m）目前没有页面使用，不再请求，减少额度消耗。
     const [now, hourly, daily] = await Promise.all([
-      getJson<QWeatherV1Current>(
-        `${v1}/current/${lat}/${lon}?localTime=true`,
-        key,
-        signal,
-      ),
-      getJson<{ hours?: QWeatherV1Hour[] }>(
+      fetchCustomJson<QWeatherV1Current>(`${v1}/current/${lat}/${lon}?localTime=true`),
+      fetchCustomJson<{ hours?: QWeatherV1Hour[] }>(
         `${v1}/hourly/${lat}/${lon}?hours=48&localTime=true`,
-        key,
-        signal,
       ),
-      getJson<{ days?: QWeatherV1Day[] }>(
+      fetchCustomJson<{ days?: QWeatherV1Day[] }>(
         `${v1}/daily/${lat}/${lon}?days=7&localTime=true`,
-        key,
-        signal,
       ),
     ])
 
@@ -580,21 +569,9 @@ export async function fetchQWeather(
     try {
       const point = `${lon},${lat}`
       const [now, hourly, daily] = await Promise.all([
-        getJson<QWeatherNow>(
-          `/v7/weather/now?location=${point}`,
-          key,
-          signal,
-        ),
-        getJson<QWeatherHourly>(
-          `/v7/weather/24h?location=${point}`,
-          key,
-          signal,
-        ),
-        getJson<QWeatherDaily>(
-          `/v7/weather/7d?location=${point}`,
-          key,
-          signal,
-        ),
+        fetchCustomJson<QWeatherNow>(`/v7/weather/now?location=${point}`),
+        fetchCustomJson<QWeatherHourly>(`/v7/weather/24h?location=${point}`),
+        fetchCustomJson<QWeatherDaily>(`/v7/weather/7d?location=${point}`),
       ])
       if (signal?.aborted) throw new Error('天气请求已取消')
       return normalizeQWeatherV7(location, now, hourly, daily, null)

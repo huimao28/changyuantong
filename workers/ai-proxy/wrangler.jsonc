@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "changyuantong-ai-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2027-01-01",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "routes": [
+    {
+      "pattern": "ai.huimaotech.com",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "DEFAULT_MODEL": "Qwen/Qwen3-8B",
+    "MAX_TOKENS_CAP": "2048"
+  }
+}

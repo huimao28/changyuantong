@@ -43,8 +43,14 @@ import {
   weatherLocationKey,
   type ForecastData,
 } from '../services/weather'
-import { fetchQWeather } from '../services/qweather'
-import { hasQWeatherKey, QWEATHER_API_KEY } from '../config/weather'
+import {
+  DEFAULT_WEATHER_SOURCE,
+  fetchWeatherBySource,
+  readWeatherSourceId,
+  saveWeatherSourceId,
+  type WeatherSourceId,
+} from '../services/weatherSources'
+import { hasQWeatherKey } from '../config/weather'
 import {
   checkForUpdate,
   currentAppVersion,
@@ -148,10 +154,12 @@ interface AppContextValue {
     updatedAt: number | null
     observedAt: number | null
     source: string | null
+    sourceId: WeatherSourceId
     error: string | null
     getDay: (date: Date) => WeatherDay | null
     getHour: (date: Date, hour: number) => HourWeather | null
     refresh: () => void
+    setSource: (id: WeatherSourceId) => void
   }
   update: {
     info: UpdateCheckResult | null
@@ -173,6 +181,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [weatherData, setWeatherData] = useState<ForecastData | null>(null)
   const [weatherStatus, setWeatherStatus] = useState<WeatherStatus>('loading')
   const [weatherError, setWeatherError] = useState<string | null>(null)
+  const [weatherSourceId, setWeatherSourceId] = useState<WeatherSourceId>(() =>
+    hasQWeatherKey ? 'qweather' : DEFAULT_WEATHER_SOURCE,
+  )
+  const [weatherSourceReady, setWeatherSourceReady] = useState(false)
   const [weatherTick, setWeatherTick] = useState(0)
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
   const [updateChecking, setUpdateChecking] = useState(false)
@@ -365,13 +377,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const weatherForceRef = useRef(false)
 
+  useEffect(() => {
+    let active = true
+    void readWeatherSourceId().then((saved) => {
+      if (!active) return
+      setWeatherSourceId(saved)
+      setWeatherSourceReady(true)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
   const refreshWeather = useCallback((force = false) => {
     weatherForceRef.current = force === true
     setWeatherTick((tick) => tick + 1)
   }, [])
 
+  const setWeatherSource = useCallback((nextId: WeatherSourceId) => {
+    setWeatherSourceId(nextId)
+    void saveWeatherSourceId(nextId).catch(() => undefined)
+    weatherForceRef.current = true
+    setWeatherTick((tick) => tick + 1)
+  }, [])
+
   useEffect(() => {
-    if (!hydrated) return
+    if (!hydrated || !weatherSourceReady) return
     let cancelled = false
     const location = SCHOOL_LOCATION
     const key = weatherLocationKey(location)
@@ -388,7 +419,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const raw = await AsyncStorage.getItem(WEATHER_KEY)
         if (raw) {
           const cached = JSON.parse(raw) as ForecastData
-          if (!cancelled && cached.locationKey === key) {
+          const sameSource = !cached.sourceId || cached.sourceId === weatherSourceId
+          if (!cancelled && cached.locationKey === key && sameSource) {
             cachedForecast = cached
             setWeatherData(cached)
             setWeatherStatus('ready')
@@ -412,33 +444,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       try {
         let fresh: ForecastData
-        if (hasQWeatherKey) {
-          try {
-            fresh = await fetchQWeather(location, QWEATHER_API_KEY)
-          } catch (qweatherError) {
-            const reason = friendlyError(
-              qweatherError,
-              '和风天气请求失败。',
-            )
-            const recent =
-              cachedForecast?.source === '和风天气' &&
-              Date.now() - cachedForecast.updatedAt < 30 * 60 * 1000
-            if (recent && cachedForecast) {
-              if (!cancelled) {
-                setWeatherData(cachedForecast)
-                setWeatherStatus('ready')
-                setWeatherError(`${reason} 暂时显示最近一次和风天气数据。`)
-              }
-              return
-            }
-            fresh = await fetchWeather(location)
-            fresh = { ...fresh, source: 'Open-Meteo（备用）' }
-            if (!cancelled) {
-              setWeatherError(`${reason} 已切换到备用天气源。`)
-            }
+        try {
+          fresh = await fetchWeatherBySource(weatherSourceId, location)
+          fresh = { ...fresh, sourceId: weatherSourceId }
+        } catch (sourceErr) {
+          const reason = friendlyError(sourceErr, '所选天气源请求失败。')
+          if (weatherSourceId === 'open-meteo-auto') {
+            throw sourceErr
           }
-        } else {
           fresh = await fetchWeather(location)
+          fresh = {
+            ...fresh,
+            source: 'Open-Meteo（备用）',
+            sourceId: weatherSourceId,
+          }
+          if (!cancelled) {
+            setWeatherError(`${reason} 已临时回退到 Open-Meteo。`)
+          }
         }
         if (cancelled) return
         setWeatherData(fresh)
@@ -457,7 +479,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cancelled = true
       clearTimeout(loadingTimer)
     }
-  }, [hydrated, weatherTick])
+  }, [hydrated, weatherSourceReady, weatherSourceId, weatherTick])
 
   const checkUpdate = useCallback(async (manual = false) => {
     if (updateActive.current) return null
@@ -546,6 +568,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updatedAt: weatherData?.updatedAt ?? null,
         observedAt: weatherData?.observedAt ?? weatherData?.updatedAt ?? null,
         source: weatherData?.source ?? null,
+        sourceId: weatherSourceId,
         error: weatherError,
         getDay: (date) => weatherData?.days[isoDate(date)] ?? null,
         getHour: (date, hour) => {
@@ -564,6 +587,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return hourly[nearest]
         },
         refresh: () => refreshWeather(true),
+        setSource: setWeatherSource,
       },
       update: {
         info: updateInfo,
@@ -595,8 +619,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAutoSync,
       weatherStatus,
       weatherData,
+      weatherSourceId,
       weatherError,
       refreshWeather,
+      setWeatherSource,
       updateInfo,
       updateChecking,
       updateError,
