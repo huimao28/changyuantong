@@ -480,6 +480,10 @@ function normalizeQWeatherV7(
       pop: clamp(number(item.pop, popBaseline(kind))),
       precip: amount,
       precipType: precipTypeFor(kind, amount),
+      sunrise: item.sunrise || undefined,
+      sunset: item.sunset || undefined,
+      uvIndex: item.uvIndex ? Math.round(number(item.uvIndex)) : undefined,
+      windDir: item.windDirDay || undefined,
       hourly: hourlyByDate[item.fxDate] ?? {},
     }
   })
@@ -506,6 +510,14 @@ function normalizeQWeatherV7(
     isDay: nowHour >= 6 && nowHour < 18,
     precip: amount,
     precipType: precipTypeFor(nowKind, amount),
+    feels: nowData.feelsLike ? Math.round(number(nowData.feelsLike)) : undefined,
+    windDir: nowData.windDir || undefined,
+    windSpeed: nowData.windSpeed ? Math.round(number(nowData.windSpeed)) : undefined,
+    pressure: nowData.pressure ? Math.round(number(nowData.pressure)) : undefined,
+    visibility: nowData.vis ? Math.round(number(nowData.vis)) : undefined,
+    cloudCover: nowData.cloud ? Math.round(number(nowData.cloud)) : undefined,
+    dewPoint: nowData.dew ? Math.round(number(nowData.dew)) : undefined,
+    uvIndex: days[nowDate]?.uvIndex,
   }
 
   const minutelyData = toMinutely(minutely)

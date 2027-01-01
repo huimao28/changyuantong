@@ -1,4 +1,5 @@
 import type {
+  AirQualityData,
   CurrentWeather,
   HourWeather,
   MinutelyPrecip,
@@ -140,13 +141,32 @@ function clampPop(value: number): number {
   return Math.max(0, Math.min(95, Math.round(value)))
 }
 
+export function windDirectionText(degree?: number): string {
+  if (degree === undefined || !Number.isFinite(degree)) return ''
+  const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风']
+  const idx = Math.round(((degree % 360) + 360) % 360 / 45) % 8
+  return dirs[idx]
+}
+
+function extractHHmm(iso?: string): string | undefined {
+  if (!iso) return undefined
+  const match = iso.match(/T(\d{2}:\d{2})/)
+  if (match) return match[1]
+  const plain = iso.match(/^(\d{2}:\d{2})/)
+  return plain ? plain[1] : undefined
+}
+
 interface OpenMeteoResponse {
   current?: {
     time: string
     temperature_2m: number
+    apparent_temperature?: number
     relative_humidity_2m: number
     weather_code: number
     wind_speed_10m: number
+    wind_direction_10m?: number
+    surface_pressure?: number
+    cloud_cover?: number
     is_day: number
     precipitation?: number
   }
@@ -158,6 +178,7 @@ interface OpenMeteoResponse {
     precipitation_probability: number[]
     precipitation?: number[]
     wind_speed_10m: number[]
+    uv_index?: number[]
   }
   daily?: {
     time: string[]
@@ -167,6 +188,9 @@ interface OpenMeteoResponse {
     precipitation_probability_max: number[]
     precipitation_sum?: number[]
     wind_speed_10m_max: number[]
+    sunrise?: string[]
+    sunset?: string[]
+    uv_index_max?: number[]
   }
 }
 
@@ -195,11 +219,11 @@ export async function fetchWeather(
     latitude: location.lat.toFixed(4),
     longitude: location.lon.toFixed(4),
     current:
-      'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation',
+      'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,surface_pressure,cloud_cover,is_day,precipitation',
     hourly:
-      'temperature_2m,relative_humidity_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m',
+      'temperature_2m,relative_humidity_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,uv_index',
     daily:
-      'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max',
+      'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset,uv_index_max',
     timezone: 'auto',
     forecast_days: '16',
   })
@@ -218,6 +242,7 @@ export async function fetchWeather(
     { tempSum: number; humiditySum: number; count: number }
   >()
   const hourlyByDate: Record<string, Record<number, HourWeather>> = {}
+  const hourlyUvByDate: Record<string, Record<number, number>> = {}
 
   hourly.time.forEach((time, i) => {
     const [datePart, timePart] = time.split('T')
@@ -239,6 +264,10 @@ export async function fetchWeather(
       precip: amount,
       precipType: precipTypeFor(kind, amount),
     }
+    if (typeof hourly.uv_index?.[i] === 'number' && Number.isFinite(hourly.uv_index[i])) {
+      if (!hourlyUvByDate[datePart]) hourlyUvByDate[datePart] = {}
+      hourlyUvByDate[datePart][hour] = Math.round(hourly.uv_index[i] * 10) / 10
+    }
 
     const stats = dailyStats.get(datePart) ?? {
       tempSum: 0,
@@ -258,6 +287,7 @@ export async function fetchWeather(
     const stats = dailyStats.get(iso)
     const hourlyPop = Object.values(hourlyMap).map((h) => h.pop)
     const amount = Math.max(0, raw.daily!.precipitation_sum?.[i] ?? 0)
+    const uvMax = raw.daily!.uv_index_max?.[i]
     days[iso] = {
       iso,
       kind,
@@ -273,23 +303,56 @@ export async function fetchWeather(
       ),
       precip: amount,
       precipType: precipTypeFor(kind, amount),
+      sunrise: extractHHmm(raw.daily!.sunrise?.[i]),
+      sunset: extractHHmm(raw.daily!.sunset?.[i]),
+      uvIndex: typeof uvMax === 'number' && Number.isFinite(uvMax) ? Math.round(uvMax) : undefined,
       hourly: hourlyMap,
     }
   })
 
+  const currentDate = raw.current.time.slice(0, 10)
   const currentHour = Number(raw.current.time.slice(11, 13))
-  const currentMap = days[raw.current.time.slice(0, 10)]?.hourly[currentHour]
+  const currentMap = days[currentDate]?.hourly[currentHour]
   const currentKind = kindFromWmo(raw.current.weather_code)
   const currentAmount = Math.max(0, raw.current.precipitation ?? 0)
+  const rawTemp = raw.current.temperature_2m
+  const rawHumidity = Math.round(raw.current.relative_humidity_2m)
+  const rawWind = raw.current.wind_speed_10m
+  const feels =
+    typeof raw.current.apparent_temperature === 'number' &&
+    Number.isFinite(raw.current.apparent_temperature)
+      ? Math.round(raw.current.apparent_temperature)
+      : apparentTemperature(rawTemp, rawHumidity, rawWind)
+
+  // Magnus 公式估算露点温度
+  const rhClamped = Math.max(1, Math.min(100, rawHumidity))
+  const gamma = Math.log(rhClamped / 100) + (17.27 * rawTemp) / (237.7 + rawTemp)
+  const dewPoint = Math.round((237.7 * gamma) / (17.27 - gamma))
+
   const current: CurrentWeather = {
-    temp: Math.round(raw.current.temperature_2m),
+    temp: Math.round(rawTemp),
     kind: currentKind,
     pop: currentMap?.pop ?? POP_BASE[currentKind],
-    humidity: Math.round(raw.current.relative_humidity_2m),
-    wind: windLevel(raw.current.wind_speed_10m),
+    humidity: rawHumidity,
+    wind: windLevel(rawWind),
     isDay: raw.current.is_day === 1,
     precip: currentAmount,
     precipType: precipTypeFor(currentKind, currentAmount),
+    feels,
+    windDir: windDirectionText(raw.current.wind_direction_10m),
+    windSpeed: Math.round(rawWind),
+    pressure:
+      typeof raw.current.surface_pressure === 'number' &&
+      Number.isFinite(raw.current.surface_pressure)
+        ? Math.round(raw.current.surface_pressure)
+        : undefined,
+    cloudCover:
+      typeof raw.current.cloud_cover === 'number' &&
+      Number.isFinite(raw.current.cloud_cover)
+        ? Math.round(raw.current.cloud_cover)
+        : undefined,
+    uvIndex: hourlyUvByDate[currentDate]?.[currentHour] ?? days[currentDate]?.uvIndex,
+    dewPoint,
   }
 
   return {
@@ -299,5 +362,59 @@ export async function fetchWeather(
     updatedAt: Date.now(),
     source: 'Open-Meteo',
     locationKey: weatherLocationKey(location),
+  }
+}
+
+interface OpenMeteoAirQualityResponse {
+  current?: {
+    us_aqi?: number
+    european_aqi?: number
+    pm2_5?: number
+    pm10?: number
+    nitrogen_dioxide?: number
+    ozone?: number
+    sulphur_dioxide?: number
+    carbon_monoxide?: number
+  }
+}
+
+/** 免费拉取实时空气质量（AQI + 六项污染物），用于天气详情页空气质量卡片 */
+export async function fetchAirQuality(
+  location: WeatherLocation,
+  signal?: AbortSignal,
+): Promise<AirQualityData | null> {
+  try {
+    const params = new URLSearchParams({
+      latitude: location.lat.toFixed(4),
+      longitude: location.lon.toFixed(4),
+      current:
+        'us_aqi,european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide',
+      timezone: 'auto',
+    })
+    const res = await fetch(
+      `https://air-quality-api.open-meteo.com/v1/air-quality?${params}`,
+      { signal },
+    )
+    if (!res.ok) return null
+    const raw = (await res.json()) as OpenMeteoAirQualityResponse
+    const cur = raw.current
+    if (!cur) return null
+    const aqiRaw = cur.us_aqi ?? cur.european_aqi
+    if (typeof aqiRaw !== 'number' || !Number.isFinite(aqiRaw)) return null
+    return {
+      aqi: Math.round(aqiRaw),
+      pm25: typeof cur.pm2_5 === 'number' ? Math.round(cur.pm2_5) : undefined,
+      pm10: typeof cur.pm10 === 'number' ? Math.round(cur.pm10) : undefined,
+      no2: typeof cur.nitrogen_dioxide === 'number' ? Math.round(cur.nitrogen_dioxide) : undefined,
+      o3: typeof cur.ozone === 'number' ? Math.round(cur.ozone) : undefined,
+      so2: typeof cur.sulphur_dioxide === 'number' ? Math.round(cur.sulphur_dioxide) : undefined,
+      co:
+        typeof cur.carbon_monoxide === 'number'
+          ? Math.round((cur.carbon_monoxide / 1000) * 10) / 10
+          : undefined,
+      updatedAt: Date.now(),
+    }
+  } catch {
+    return null
   }
 }

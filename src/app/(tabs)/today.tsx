@@ -284,23 +284,31 @@ function TodayScreenBody() {
                     <ScanLine size={18} color={colors.indigo} />
                   </GlassSurface>
                 </PressableScale>
-                {currentWeather ? (
+                <PressableScale
+                  onPress={() => router.push('/weather')}
+                  accessibilityRole="button"
+                  accessibilityLabel="查看常德学院天气详情"
+                >
                   <GlassSurface
                     style={styles.weatherPill}
                     contentStyle={styles.weatherPillContent}
                     blur={false}
                   >
-                    <WeatherIcon kind={currentWeather.kind} size={18} color={colors.amber} />
+                    <WeatherIcon
+                      kind={currentWeather?.kind ?? 'partly'}
+                      size={18}
+                      color={colors.amber}
+                    />
                     <View style={styles.weatherCopy}>
                       <Text style={[styles.weatherTemp, { color: colors.text }]}>
-                        {Math.round(currentWeather.temp)}°
+                        {currentWeather ? `${Math.round(currentWeather.temp)}°` : '--°'}
                       </Text>
                       <Text style={[styles.weatherDesc, { color: colors.muted }]}>
-                        {WEATHER_TEXT[currentWeather.kind]}
+                        {currentWeather ? WEATHER_TEXT[currentWeather.kind] : '天气'}
                       </Text>
                     </View>
                   </GlassSurface>
-                ) : null}
+                </PressableScale>
               </View>
             }
           />

@@ -81,6 +81,33 @@ export interface CurrentWeather {
   /** 当前降水（毫米） */
   precip?: number
   precipType?: PrecipType
+  /** 体感温度（°C） */
+  feels?: number
+  /** 风向（如 东北风） */
+  windDir?: string
+  /** 风速（km/h） */
+  windSpeed?: number
+  /** 气压（hPa） */
+  pressure?: number
+  /** 能见度（km） */
+  visibility?: number
+  /** 紫外线指数 */
+  uvIndex?: number
+  /** 云量（%） */
+  cloudCover?: number
+  /** 露点温度（°C） */
+  dewPoint?: number
+}
+
+export interface AirQualityData {
+  aqi: number
+  pm25?: number
+  pm10?: number
+  no2?: number
+  o3?: number
+  so2?: number
+  co?: number
+  updatedAt: number
 }
 
 export interface WeatherLocation {
@@ -106,6 +133,14 @@ export interface WeatherDay {
   /** 当日总降水量（毫米） */
   precip?: number
   precipType?: PrecipType
+  /** 日出时间 HH:mm */
+  sunrise?: string
+  /** 日落时间 HH:mm */
+  sunset?: string
+  /** 当日最大紫外线指数 */
+  uvIndex?: number
+  /** 当日主导风向 */
+  windDir?: string
   hourly: Record<number, HourWeather>
 }
 
