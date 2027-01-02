@@ -5,9 +5,7 @@ import { router } from 'expo-router'
 import {
   Droplets,
   ExternalLink,
-  Flame,
   MessageCircle,
-  Smartphone,
   Sparkles,
   WashingMachine,
 } from 'lucide-react-native'
@@ -27,6 +25,7 @@ import { GlassSurface, PaperSectionHeader } from './PaperUI'
 import { PressableScale } from './PressableScale'
 import { showToast } from './Toast'
 import { Sheet } from './ui'
+import { YixiaoyuanPanel } from './YixiaoyuanPanel'
 import {
   LAUNDRY_WECHAT_NAME,
   QINGNING_ALIPAY_APP_ID,
@@ -210,24 +209,7 @@ export function HotWaterPanel({ embedded = false }: { embedded?: boolean } = {})
         }}
       />
 
-      <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
-        <View style={styles.cardHeader}>
-          <View style={[styles.iconBox, { backgroundColor: colors.indigoSoft }]}>
-            <Flame size={22} color={colors.indigo} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>易校园 · 宿舍热水</Text>
-            <Text style={styles.cardSub}>常德学院热水独立 App · 一键拉起</Text>
-          </View>
-        </View>
-        <Text style={styles.cardDesc}>
-          宿舍热水由「易校园」独立管理与扣费。点击下方按钮可直接从常院通唤起手机上的易校园 App，免去桌面翻找。
-        </Text>
-        <PressableScale onPress={openYixiaoyuan} style={styles.primaryBtn}>
-          <Smartphone size={16} color={colors.onAccent} />
-          <Text style={styles.primaryBtnText}>打开易校园 App</Text>
-        </PressableScale>
-      </GlassSurface>
+      <YixiaoyuanPanel onOpenApp={openYixiaoyuan} />
 
       {!embedded ? (
         <GlassSurface style={styles.card} contentStyle={styles.cardInner}>
