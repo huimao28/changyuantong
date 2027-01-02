@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.9",
-  "name": "常院通 v1.3.0-beta.9",
-  "body": "### 更新内容\n- **修易校园发码「验证码不能为空」**：连续获取短信验证码后，易校园会要求先输图形验证码，之前 App 没这个输入框就直接报错。现在点「获取验证码」遇到这种情况会显示图形验证码，填好再点一次即可发短信；填错会自动换一张。\n\n- **校园 3D 原生接入**：服务列表新增「校园 3D」，常院地图右上角也有入口；拖动旋转、双指缩放、点建筑看说明。\n\n### 技术细节\n- 探针实测（无效手机号，不发短信）：`/common/security/token` 返回 `level`，level 0 时发码直接校验手机号；频繁请求后 level 升到 1，发码不带图形验证码报「验证码不能为空」，带错 `imageCaptchaValue` 报「验证码错误」，带对才继续校验手机号。\n- 图形验证码走 `/common/security/imageCaptcha`（同 security 请求参数 + securityToken），返回 data URI 图片；发码请求新增 `imageCaptchaValue` 字段（dex 字符串与探针双确认字段名）。\n- 服务层新增 `YixiaoyuanCaptchaRequiredError` 携带 challenge（图片/securityToken/token/身份），面板捕获后显示图片输入框；图形验证码错误时自动换新图重试，不用重走发码流程。\n- 校园 3D 从 campus-3d 分支合入（原基于 v1.2.0 main，未提交状态）：新增 `src/app/campus-3d.tsx` 路由与 `src/components/campus3d/`（场景+数据），依赖 `expo-gl ~58.0.4`、`three ^0.188.0`、`@react-three/fiber ^9.8.2`、`@types/three`，`npm install --legacy-peer-deps` 更新锁文件（react/react-dom peer 冲突）。入口：服务列表「校园 3D」+ 常院地图页右上角按钮。真机渲染待实测。\n- 发布渠道：Beta `v1.3.0-beta.9`（versionCode 31），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.9",
-  "published_at": "2027-01-02T12:08:42Z",
+  "tag_name": "v1.3.0-beta.10",
+  "name": "常院通 v1.3.0-beta.10",
+  "body": "### 更新内容\n- **图形验证码能输字母了**：易校园图形验证码是字母加数字混排，之前输入框是数字键盘打不出字母。现在换成普通键盘，提示也改成「输入图片里的字符」。\n- **修校园 3D 闪退**：打开校园 3D 直接闪退的问题已修复。\n\n### 技术细节\n- 图形验证码输入框 `keyboardType` 由 `number-pad` 改为 `default`，关自动大写与自动纠错，输入过滤保留字母数字。\n- 3D 闪退根因：`@react-three/fiber` 原生入口依赖 `expo-asset`，此前只是传递依赖、未写进 `package.json`，Expo autolinking 没把原生模块打进 APK（beta9 APK dex 无 ExpoAsset 原生类），打开 3D 时 JS 调不到原生模块崩溃。现显式添加 `expo-asset ~58.0.21` 依赖与 config plugin。\n- 3D 场景 import 改显式 `@react-three/fiber/native`；关抗锯齿、阴影贴图 2048→1024降负载。\n- 发布渠道：Beta `v1.3.0-beta.10`（versionCode 32），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.10",
+  "published_at": "2027-01-02T13:03:38Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.9.apk",
+      "name": "changyuantong-1.3.0-beta.10.apk",
       "size": 76488369,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.9/changyuantong-1.3.0-beta.9.apk",
-      "digest": "sha256:dceca3324c2886cd7c3fdccc650fa8087c643c12e848f4b0190b147141b124d0"
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.10/changyuantong-1.3.0-beta.10.apk",
+      "digest": "sha256:da0a8a8294a0c1ddf7d79bcd2519c3f95fc7583f12c1969cd589a875946797f6"
     }
   ]
 }
