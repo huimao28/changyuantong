@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.8",
-  "name": "常院通 v1.3.0-beta.8",
-  "body": "### 更新内容\n- **修易校园登录「换会话：未拿到授权 code」**：授权跳转里参数名是 ymCode，之前按 code 找必然找不到。装好后重新获取验证码登录即可。\n\n### 技术细节\n- 对照开源实现 zjutjh/yxy-go（同一 ymAppId、同一 getCodeV2 流程）：302 Location 中授权参数名为 `ymCode`，beta7 正则只认小写 `code=` 且要求 16 位 hex，匹配不到。改为提取 `ymCode|code` 且不限制字符集，兼容 hash 路由位置并做 URL 解码。\n- `callbackUrl` 改为 `https://application.xiaofubao.com/` 根路径（yxy-go 同款），不再用热水深链，避免 ymCode 落进 hash 路由被丢弃。\n- `getUser4Authorize` 改为 JSON 提交 `{authType: \"2\", code}`（yxy-go 同款，此前为表单提交），shiroJID 取最后一个 Set-Cookie。\n- getCodeV2 未拿到 code 时把服务端错误页原文（如「容器不存在」）带进提示，便于定位。\n- 发布渠道：Beta `v1.3.0-beta.8`（versionCode 30），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.8",
-  "published_at": "2027-01-02T11:41:52Z",
+  "tag_name": "v1.3.0-beta.9",
+  "name": "常院通 v1.3.0-beta.9",
+  "body": "### 更新内容\n- **修易校园发码「验证码不能为空」**：连续获取短信验证码后，易校园会要求先输图形验证码，之前 App 没这个输入框就直接报错。现在点「获取验证码」遇到这种情况会显示图形验证码，填好再点一次即可发短信；填错会自动换一张。\n\n- **校园 3D 原生接入**：服务列表新增「校园 3D」，常院地图右上角也有入口；拖动旋转、双指缩放、点建筑看说明。\n\n### 技术细节\n- 探针实测（无效手机号，不发短信）：`/common/security/token` 返回 `level`，level 0 时发码直接校验手机号；频繁请求后 level 升到 1，发码不带图形验证码报「验证码不能为空」，带错 `imageCaptchaValue` 报「验证码错误」，带对才继续校验手机号。\n- 图形验证码走 `/common/security/imageCaptcha`（同 security 请求参数 + securityToken），返回 data URI 图片；发码请求新增 `imageCaptchaValue` 字段（dex 字符串与探针双确认字段名）。\n- 服务层新增 `YixiaoyuanCaptchaRequiredError` 携带 challenge（图片/securityToken/token/身份），面板捕获后显示图片输入框；图形验证码错误时自动换新图重试，不用重走发码流程。\n- 校园 3D 从 campus-3d 分支合入（原基于 v1.2.0 main，未提交状态）：新增 `src/app/campus-3d.tsx` 路由与 `src/components/campus3d/`（场景+数据），依赖 `expo-gl ~58.0.4`、`three ^0.188.0`、`@react-three/fiber ^9.8.2`、`@types/three`，`npm install --legacy-peer-deps` 更新锁文件（react/react-dom peer 冲突）。入口：服务列表「校园 3D」+ 常院地图页右上角按钮。真机渲染待实测。\n- 发布渠道：Beta `v1.3.0-beta.9`（versionCode 31），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.9",
+  "published_at": "2027-01-02T12:08:42Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.8.apk",
-      "size": 73838109,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.8/changyuantong-1.3.0-beta.8.apk",
-      "digest": "sha256:b84a52e73724b8bb3cd0b644e1806f1d35f948b142779ed1772a7c25b3ba9133"
+      "name": "changyuantong-1.3.0-beta.9.apk",
+      "size": 76488369,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.9/changyuantong-1.3.0-beta.9.apk",
+      "digest": "sha256:dceca3324c2886cd7c3fdccc650fa8087c643c12e848f4b0190b147141b124d0"
     }
   ]
 }
