@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
 import {
   BookOpen,
+  Box,
   Building2,
   CalendarDays,
   ClipboardCheck,
@@ -299,6 +300,18 @@ const EXTRA_APPS: ServiceApp[] = [
     color: '#0284c7',
     bg: '#e0f2fe',
     category: '信息',
+    source: 'mobile',
+  },
+  {
+    id: 'campus-3d',
+    name: '校园 3D',
+    desc: '常德学院三维模型 · 原生渲染',
+    url: '',
+    icon: Box,
+    color: '#0f766e',
+    bg: '#ccfbf1',
+    category: '信息',
+    nativeRoute: '/campus-3d',
     source: 'mobile',
   },
   {

@@ -3,6 +3,7 @@ import * as Clipboard from 'expo-clipboard'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import {
+  Box,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -150,6 +151,9 @@ export default function CampusMapScreen() {
           <Text style={styles.title}>常院地图</Text>
           <Text style={styles.subtitle}>{activeSlide.subtitle}</Text>
         </View>
+        <PressableScale onPress={() => router.push('/campus-3d')} style={styles.backBtn} accessibilityLabel="校园 3D 模型">
+          <Box size={17} color={colors.indigo} />
+        </PressableScale>
         <PressableScale onPress={resetZoom} style={styles.backBtn}>
           <RotateCcw size={17} color={colors.indigo} />
         </PressableScale>

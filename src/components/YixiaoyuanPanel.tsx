@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { Flame, LogOut, Play, ReceiptText, RefreshCw, Square, Wallet } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native'
 import { appAlert } from './AppDialog'
 import { GlassSurface } from './PaperUI'
 import { PressableScale } from './PressableScale'
@@ -16,6 +16,8 @@ import {
   readYixiaoyuanSession,
   sendYixiaoyuanLoginCode,
   YixiaoyuanAuthError,
+  YixiaoyuanCaptchaRequiredError,
+  type YixiaoyuanCaptchaChallenge,
   type YixiaoyuanPendingLogin,
   type YixiaoyuanRecord,
   type YixiaoyuanSession,
@@ -38,6 +40,8 @@ export function YixiaoyuanPanel({ onOpenApp }: { onOpenApp: () => void }) {
   const [sending, setSending] = useState(false)
   const [loggingIn, setLoggingIn] = useState(false)
   const [countdown, setCountdown] = useState(0)
+  const [captcha, setCaptcha] = useState<YixiaoyuanCaptchaChallenge | null>(null)
+  const [captchaValue, setCaptchaValue] = useState('')
   const [deviceNum, setDeviceNum] = useState('')
   const [info, setInfo] = useState<YixiaoyuanWaterInfo | null>(null)
   const [records, setRecords] = useState<YixiaoyuanRecord[]>([])
@@ -79,17 +83,28 @@ export function YixiaoyuanPanel({ onOpenApp }: { onOpenApp: () => void }) {
     if (sending || countdown > 0) return
     setSending(true)
     try {
-      const next = await sendYixiaoyuanLoginCode(phone)
+      const next = await sendYixiaoyuanLoginCode(
+        phone,
+        captcha ? { challenge: captcha, value: captchaValue } : undefined,
+      )
+      setCaptcha(null)
+      setCaptchaValue('')
       setPending(next)
       setCode('')
       startCountdown()
       showToast('验证码已发送，请查收短信')
     } catch (err) {
-      appAlert('发送失败', err instanceof Error ? err.message : '验证码发送失败，请稍后重试。')
+      if (err instanceof YixiaoyuanCaptchaRequiredError) {
+        setCaptcha(err.challenge)
+        setCaptchaValue('')
+        showToast(err.message)
+      } else {
+        appAlert('发送失败', err instanceof Error ? err.message : '验证码发送失败，请稍后重试。')
+      }
     } finally {
       setSending(false)
     }
-  }, [countdown, phone, sending, startCountdown])
+  }, [captcha, captchaValue, countdown, phone, sending, startCountdown])
 
   const handleLogin = useCallback(async () => {
     if (loggingIn) return
@@ -250,6 +265,26 @@ export function YixiaoyuanPanel({ onOpenApp }: { onOpenApp: () => void }) {
               )}
             </PressableScale>
           </View>
+          {captcha ? (
+            <>
+              <Text style={styles.fieldLabel}>图形验证码（发码频繁时需要）</Text>
+              <View style={styles.codeRow}>
+                <TextInput
+                  value={captchaValue}
+                  onChangeText={(text) => setCaptchaValue(text.replace(/[^0-9a-zA-Z]/g, '').slice(0, 8))}
+                  placeholder="输入图片里的数字"
+                  placeholderTextColor={colors.subtle}
+                  keyboardType="number-pad"
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <Image
+                  source={{ uri: captcha.imageDataUri }}
+                  style={styles.captchaImage}
+                  resizeMode="contain"
+                />
+              </View>
+            </>
+          ) : null}
           <PressableScale
             onPress={() => void handleLogin()}
             disabled={loggingIn}
@@ -448,6 +483,7 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.indigoSoft,
     },
     codeBtnText: { color: colors.indigo, fontSize: 12.5, fontWeight: '700' },
+    captchaImage: { width: 104, height: 44, borderRadius: 12, backgroundColor: colors.surfaceAlt },
     primaryBtn: {
       marginTop: 14,
       height: 44,

@@ -301,17 +301,29 @@ export async function clearYixiaoyuanSession(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => undefined)
 }
 
-/** 用户在 App 内点「获取验证码」时才调用，会真的发一条短信。 */
-export async function sendYixiaoyuanLoginCode(
-  rawPhone: string,
-): Promise<YixiaoyuanPendingLogin> {
-  const phone = rawPhone.replace(/\D/g, '')
-  if (!/^1\d{10}$/.test(phone)) {
-    throw new Error('请输入 11 位手机号。')
-  }
-  const identity = await loadYixiaoyuanIdentity()
-  const sendYmId = identity.ymId || randomDigits(19)
+export interface YixiaoyuanCaptchaChallenge {
+  /** data:image/jpeg;base64,... 直接给 RN Image 用。 */
+  imageDataUri: string
+  securityToken: string
+  token: string
+  sendYmId: string
+  identity: YixiaoyuanIdentity
+}
 
+/** 发码被风控升级（security level>=1）时抛出，UI 显示图形验证码后重试。 */
+export class YixiaoyuanCaptchaRequiredError extends Error {
+  challenge: YixiaoyuanCaptchaChallenge
+  constructor(challenge: YixiaoyuanCaptchaChallenge, message: string) {
+    super(message)
+    this.name = 'YixiaoyuanCaptchaRequiredError'
+    this.challenge = challenge
+  }
+}
+
+async function prepareYixiaoyuanSend(
+  identity: YixiaoyuanIdentity,
+  sendYmId: string,
+): Promise<{ token: string; securityToken: string; level: number }> {
   const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
   assertOk(tokenEnv, '获取易校园令牌失败，请稍后重试。')
   const token = typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
@@ -328,8 +340,82 @@ export async function sendYixiaoyuanLoginCode(
     token,
   })
   assertOk(securityEnv, '获取易校园安全令牌失败，请稍后重试。')
-  const securityToken = pickStr(asRecord(securityEnv.data), ['securityToken'])
+  const data = asRecord(securityEnv.data)
+  const securityToken = pickStr(data, ['securityToken'])
   if (!securityToken) throw new Error('获取易校园安全令牌失败，请稍后重试。')
+  // level>=1 表示发码前要先过图形验证码（频繁发码后风控升级，
+  // 探针实测：level 0 直接发，level 1 不带 imageCaptchaValue 报
+  // 「验证码不能为空」，带错报「验证码错误」，带对才继续校验手机号）。
+  return { token, securityToken, level: Number(data.level ?? 0) }
+}
+
+async function fetchYixiaoyuanCaptcha(
+  identity: YixiaoyuanIdentity,
+  sendYmId: string,
+  token: string,
+  securityToken: string,
+): Promise<YixiaoyuanCaptchaChallenge> {
+  const env = await postJson(`${COMPUS}/common/security/imageCaptcha`, {
+    appVersion: APP_VERSION,
+    sceneCode: 'app_user_login',
+    nt: Date.now(),
+    ymId: sendYmId,
+    deviceId: identity.deviceId,
+    platform: PLATFORM,
+    schoolCode: SCHOOL_CODE,
+    token,
+    securityToken,
+  })
+  assertOk(env, '获取图形验证码失败，请稍后重试。')
+  const imageDataUri = typeof env.data === 'string' ? env.data.trim() : ''
+  if (!imageDataUri.startsWith('data:image')) {
+    throw new Error('获取图形验证码失败，请稍后重试。')
+  }
+  return { imageDataUri, securityToken, token, sendYmId, identity }
+}
+
+/** 用户在 App 内点「获取验证码」时才调用，会真的发一条短信。 */
+export async function sendYixiaoyuanLoginCode(
+  rawPhone: string,
+  captcha?: { challenge: YixiaoyuanCaptchaChallenge; value: string },
+): Promise<YixiaoyuanPendingLogin> {
+  const phone = rawPhone.replace(/\D/g, '')
+  if (!/^1\d{10}$/.test(phone)) {
+    throw new Error('请输入 11 位手机号。')
+  }
+
+  let identity: YixiaoyuanIdentity
+  let sendYmId: string
+  let token: string
+  let securityToken: string
+  let imageCaptchaValue = ''
+
+  if (captcha) {
+    identity = captcha.challenge.identity
+    sendYmId = captcha.challenge.sendYmId
+    token = captcha.challenge.token
+    securityToken = captcha.challenge.securityToken
+    imageCaptchaValue = captcha.value.trim()
+    if (!imageCaptchaValue) throw new Error('请输入图形验证码。')
+  } else {
+    identity = await loadYixiaoyuanIdentity()
+    sendYmId = identity.ymId || randomDigits(19)
+    const prepared = await prepareYixiaoyuanSend(identity, sendYmId)
+    token = prepared.token
+    securityToken = prepared.securityToken
+    if (prepared.level >= 1) {
+      const challenge = await fetchYixiaoyuanCaptcha(
+        identity,
+        sendYmId,
+        token,
+        securityToken,
+      )
+      throw new YixiaoyuanCaptchaRequiredError(
+        challenge,
+        '发码太频繁，请输入图形验证码后再获取短信验证码。',
+      )
+    }
+  }
 
   const sendEnv = await postJson(`${COMPUS}/compus/user/sendLoginVerificationCode`, {
     securityToken,
@@ -342,7 +428,28 @@ export async function sendYixiaoyuanLoginCode(
     platform: PLATFORM,
     schoolCode: SCHOOL_CODE,
     token,
+    ...(imageCaptchaValue ? { imageCaptchaValue } : {}),
   })
+  const sendCode = Number(sendEnv.statusCode ?? (sendEnv.success ? 0 : -1))
+  if (sendCode !== 0 && !sendEnv.success) {
+    const message = String(sendEnv.message ?? '').trim()
+    if (/验证码不能为空|验证码错误/.test(message)) {
+      // 图形验证码不对/已过期：换一张新的让用户重填，不用重新点发码流程。
+      const prepared = await prepareYixiaoyuanSend(identity, sendYmId)
+      const challenge = await fetchYixiaoyuanCaptcha(
+        identity,
+        sendYmId,
+        prepared.token,
+        prepared.securityToken,
+      )
+      throw new YixiaoyuanCaptchaRequiredError(
+        challenge,
+        message === '验证码错误'
+          ? '图形验证码不对，已换一张，请重新输入。'
+          : '请输入图形验证码后再获取短信验证码。',
+      )
+    }
+  }
   assertOk(sendEnv, '验证码发送失败，请稍后重试。')
 
   return { ...identity, phone, token }
