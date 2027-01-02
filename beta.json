@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.1",
-  "name": "常院通 v1.3.0-beta.1",
-  "body": "### 更新内容\n- **常小桃 AI 接口配置换新**：和微信通知进化同一套——Provider 列表左边点进设置、右边设默认，模型直接在常小桃主界面顶部点胶囊切换。\n- **官方免费中转固定第一位**：免 Key 直接用，无法删除或修改；新增 Provider 只填自备 Key，支持 DeepSeek、硅基流动、智谱、豆包、OpenAI 等快捷预设，保存后自动获取可用模型。\n- **新增自动追加 /v1 与 Chat / Responses API 选择**，编辑已有 Provider 也是同一套预设表单。\n- **界面同步**：品牌渐变画布贯穿透明顶栏，卡片统一 28px 大圆角。\n- 旧版已填的自备 Key / 自建中转会自动迁移成普通 Provider，不用重填。\n\n### 技术细节\n- Provider 数据模型升级为列表（`cyt.ai.config.v2` / SecureStore `cyt.ai.secrets.v2`），旧 v1 配置与密钥自动迁移；官方 Provider 在 store 层每次加载强制还原 canonical 值（置顶、只读、免令牌、Chat API、自动追加 /v1），删除与保存均拦截。\n- 保存 BYOK Provider 时请求 `GET /models` 自动拉取模型列表，失败时回退预设默认模型并提示；主界面模型胶囊按当前默认 Provider 的模型列表切换。\n- 流式对话新增 Responses API 模式（`/responses` + `response.output_text.delta` 解析），Chat API 保持原 SSE 解析。\n- `AmbientBackground` 改为品牌色 4 段垂直渐变（顶部主色 → 背景 → 底部微深），顶栏透明悬浮，AI 页根容器与输入栏改透明避免断层；消息气泡、输入框、Provider 卡统一 28px 圆角。\n- 发布渠道：Beta `v1.3.0-beta.1`（versionCode 23），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.1",
-  "published_at": "2027-01-02T07:31:59Z",
+  "tag_name": "v1.3.0-beta.2",
+  "name": "常院通 v1.3.0-beta.2",
+  "body": "### 更新内容\n- **新增谷歌式预测式返回**：和微信通知进化同一套——从屏幕边缘滑动返回时，当前页面整页居中等比缩小并带圆角，露出下层页面；松手返回，滑回去取消。Android 14 及以上生效。\n- 网页页仍优先网页后退，首页返回桌面保持系统动画。\n- **常小桃会动了**：下指令后小桃浮在输入框上方做事——整理校园信息翻书、思考冒泡泡、查资料举放大镜扫动、写代码敲击、写回复挥铅笔，旁边写明正在干啥，弄好还会跳一下。\n\n### 技术细节\n- 新增本地 Expo 原生模块 `modules/predictive-back`：接系统 `OnBackAnimationCallback`（API 34+）手势进度，驱动 react-native-screens 顶层 Screen 视图居中缩放 1 → 0.86 + 28dp 圆角裁剪，下层页面手势期间强制可见，无横向平移；取消时 200ms 回弹，提交时淡出后由 JS `router.back()` 真正 pop。API 33 无进度回调，提交时做同样的缩小淡出。\n- `app.json` 开启 `android.predictiveBackGestureEnabled`；JS 按导航状态动态注册/注销回调：能返回且不在 `/webview` 时才启用，根页面不注册以保留系统 back-to-home 预览，网页页让行给网页历史后退。\n- 常小桃状态形象 `ChangXiaotaoStatus`：RN Animated 驱动本体浮动摇摆+道具/思考泡泡动画，按指令关键词与流式阶段（准备上下文/思考/查资料/写代码/写回复/完成）切换状态与文案。\n- 发布渠道：Beta `v1.3.0-beta.2`（versionCode 24），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.2",
+  "published_at": "2027-01-02T08:00:40Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.1.apk",
-      "size": 73788957,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.1/changyuantong-1.3.0-beta.1.apk",
-      "digest": "sha256:60acc243046618297aadbc1f1e6c6c98aac18c36ebe1d3664c50175bfcdb5eea"
+      "name": "changyuantong-1.3.0-beta.2.apk",
+      "size": 73797149,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.2/changyuantong-1.3.0-beta.2.apk",
+      "digest": "sha256:936b46451ad8ddd326e951270c925d3a2a8e25355f12b7079eeb1ddc281a7c13"
     }
   ]
 }
