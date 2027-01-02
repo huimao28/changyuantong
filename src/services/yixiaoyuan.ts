@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
 import { fetch as expoFetch } from 'expo/fetch'
 import { extractSetCookies, mergeSetCookies } from './cookieFetch'
@@ -100,34 +101,42 @@ export function createYixiaoyuanIdentity(): YixiaoyuanIdentity {
 }
 
 async function loadYixiaoyuanIdentity(): Promise<YixiaoyuanIdentity> {
-  try {
-    const raw = await SecureStore.getItemAsync(IDENTITY_KEY)
-    if (raw) {
+  // SecureStore 为主、AsyncStorage 备份双读：任一处读到就用，
+  // 避免 SecureStore 偶发读不到时新建身份把已记住的 ymId 覆盖掉。
+  let rememberedYmId = ''
+  for (const read of [
+    () => SecureStore.getItemAsync(IDENTITY_KEY),
+    () => AsyncStorage.getItem(IDENTITY_KEY),
+  ]) {
+    try {
+      const raw = await read()
+      if (!raw) continue
       const parsed = JSON.parse(raw) as Partial<YixiaoyuanIdentity>
+      if (parsed.ymId) rememberedYmId = String(parsed.ymId)
       if (parsed.deviceId && parsed.clientId) {
         return {
-          ymId: String(parsed.ymId ?? ''),
+          ymId: String(parsed.ymId ?? rememberedYmId),
           deviceId: String(parsed.deviceId),
           clientId: String(parsed.clientId),
         }
       }
+    } catch {
+      // 继续试下一处。
     }
-  } catch {
-    // 读不到就新建并覆盖。
   }
-  const identity = createYixiaoyuanIdentity()
-  await SecureStore.setItemAsync(IDENTITY_KEY, JSON.stringify(identity)).catch(
-    () => undefined,
-  )
+  const identity = { ...createYixiaoyuanIdentity(), ymId: rememberedYmId }
+  await saveYixiaoyuanIdentity(identity)
   return identity
 }
 
 async function saveYixiaoyuanIdentity(
   identity: YixiaoyuanIdentity,
 ): Promise<void> {
-  await SecureStore.setItemAsync(IDENTITY_KEY, JSON.stringify(identity)).catch(
-    () => undefined,
-  )
+  const raw = JSON.stringify(identity)
+  await Promise.all([
+    SecureStore.setItemAsync(IDENTITY_KEY, raw).catch(() => undefined),
+    AsyncStorage.setItem(IDENTITY_KEY, raw).catch(() => undefined),
+  ])
 }
 
 interface Envelope {
@@ -626,19 +635,15 @@ export async function loginYixiaoyuanWithCode(
   const verificationCode = rawCode.replace(/\D/g, '')
   if (!verificationCode) throw new Error('请输入短信验证码。')
 
-  // 抓包成功链全程同一组真实 ymId + 固定 deviceId + 同一 token 发码/登录，
-  // 登录响应换新 token 后 getAuthToken。beta4-6 用随机/空 ymId 登录能过，
-  // 但换授权被判鉴权失败，说明绑定在登录时按 ymId 建立。
-  // 已学到 ymId 时直接照抓包链走；首次先空 ymId 登录学 id 并持久化，
-  // 再依次试：新 token 换授权、旧 token 换授权、同验证码带真实 ymId 二次登录。
-  const first = await loginOnce(
-    pending,
-    verificationCode,
-    pending.ymId,
-    pending.token,
-  )
+  // 实测证据：beta7 空 ymId 登录后 getAuthToken 通过（卡在更后面的换会话）；
+  // beta10 用记住的真实 ymId 登录、且只试一次，换授权被判鉴权失败，
+  // 提示「下次按原链路」但下次走的还是同一条失败链，形成死循环。
+  // 所以每次都先复刻 beta7 成功链（空 ymId 登录学 id），失败再依次兜底：
+  // 旧 token 换授权、同验证码带真实 ymId 二次登录（新/旧/新取 token）。
+  // 不再因为已记住 ymId 就只试一次。
+  const first = await loginOnce(pending, verificationCode, '', pending.token)
   const identity: YixiaoyuanIdentity = {
-    ymId: first.ymId,
+    ymId: first.ymId || pending.ymId,
     deviceId: pending.deviceId,
     clientId: pending.clientId,
   }
@@ -646,31 +651,27 @@ export async function loginYixiaoyuanWithCode(
 
   const attempts: (() => Promise<{ login: LoginResult }>)[] = [
     async () => ({ login: first }),
+    // 旧 token（发码/登录请求那张）换授权。
+    async () => ({ login: { ...first, token: pending.token } }),
+    // 同验证码带真实 ymId 二次登录，token 用首次响应新 token。
+    async () => ({
+      login: await loginOnce(pending, verificationCode, identity.ymId, first.token),
+    }),
+    // 二次登录，token 用发码那张。
+    async () => ({
+      login: await loginOnce(pending, verificationCode, identity.ymId, pending.token),
+    }),
+    // 二次登录，token 换一张新的。
+    async () => {
+      const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
+      const fresh =
+        typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
+      if (!fresh) throw new Error('登录：获取令牌失败。')
+      return {
+        login: await loginOnce(pending, verificationCode, identity.ymId, fresh),
+      }
+    },
   ]
-  if (!pending.ymId) {
-    attempts.push(
-      // 旧 token（发码/登录请求那张）换授权。
-      async () => ({ login: { ...first, token: pending.token } }),
-      // 同验证码带真实 ymId 二次登录，token 用首次响应新 token。
-      async () => ({
-        login: await loginOnce(pending, verificationCode, first.ymId, first.token),
-      }),
-      // 二次登录，token 用发码那张。
-      async () => ({
-        login: await loginOnce(pending, verificationCode, first.ymId, pending.token),
-      }),
-      // 二次登录，token 换一张新的。
-      async () => {
-        const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
-        const fresh =
-          typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
-        if (!fresh) throw new Error('登录：获取令牌失败。')
-        return {
-          login: await loginOnce(pending, verificationCode, first.ymId, fresh),
-        }
-      },
-    )
-  }
 
   let lastError: Error | null = null
   for (const attempt of attempts) {
@@ -695,7 +696,7 @@ export async function loginYixiaoyuanWithCode(
     }
   }
   throw new Error(
-    `${lastError?.message ?? '换授权：鉴权失败'}。已记住账号，下次获取验证码将按原链路登录。`,
+    `${lastError?.message ?? '换授权：鉴权失败'}。账号标识已保存，请重新获取验证码再试。`,
   )
 }
 
