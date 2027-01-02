@@ -131,14 +131,15 @@ async function readEnvelope(res: Awaited<ReturnType<typeof expoFetch>>): Promise
   }
 }
 
-function assertOk(env: Envelope, fallback: string): void {
+function assertOk(env: Envelope, fallback: string, step = ''): void {
   const code = Number(env.statusCode ?? (env.success ? 0 : -1))
   if (code === 0 || env.success) return
   const message = String(env.message ?? '').trim()
+  const tagged = step && message ? `${step}：${message}` : message
   if (/登录已过期|重新登录|未登录|会话/.test(message)) {
-    throw new YixiaoyuanAuthError(message)
+    throw new YixiaoyuanAuthError(tagged || message)
   }
-  throw new Error(message || fallback)
+  throw new Error(tagged || fallback)
 }
 
 async function postJson(url: string, body: Record<string, unknown>): Promise<Envelope> {
@@ -293,7 +294,7 @@ async function exchangeShiroSession(
     platform: PLATFORM,
     token,
   })
-  assertOk(authEnv, '换取易校园授权失败，请重新登录。')
+  assertOk(authEnv, '换取易校园授权失败，请重新登录。', '换授权')
   const ymAuthToken = typeof authEnv.data === 'string' ? authEnv.data.trim() : ''
   if (!ymAuthToken) throw new Error('换取易校园授权失败，请重新登录。')
 
@@ -313,19 +314,42 @@ async function exchangeShiroSession(
   const timer = setTimeout(() => controller.abort(), 20000)
   let code = ''
   try {
-    const res = await expoFetch(`${AUTH}/authoriz/getCodeV2?${query.toString()}`, {
-      method: 'GET',
-      credentials: 'omit',
-      headers: { Accept: 'application/json, text/plain, */*' },
-      signal: controller.signal,
-    })
-    const finalUrl = String((res as { url?: string }).url ?? '')
-    const text = await res.text().catch(() => '')
-    const match =
-      finalUrl.match(/[?&#]code=([0-9a-fA-F]{16,})/) ??
-      text.match(/"code"\s*:\s*"([0-9a-fA-F]{16,})"/) ??
-      text.match(/[?&#]code=([0-9a-fA-F]{16,})/)
-    code = match?.[1] ?? ''
+    const url = `${AUTH}/authoriz/getCodeV2?${query.toString()}`
+    const extractCode = (raw: string) =>
+      raw.match(/[?&#]code=([0-9a-fA-F]{16,})/)?.[1] ??
+      raw.match(/"code"\s*:\s*"([0-9a-fA-F]{16,})"/)?.[1] ??
+      ''
+    // 先手动跟重定向，直接读 302 的 Location 拿 code，避免跟到 SPA 后丢 code。
+    try {
+      const manual = await expoFetch(url, {
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'manual',
+        headers: { Accept: 'application/json, text/plain, */*' },
+        signal: controller.signal,
+      })
+      const location =
+        manual.headers?.get?.('location') ??
+        manual.headers?.get?.('Location') ??
+        ''
+      code =
+        extractCode(location) ||
+        extractCode(String((manual as { url?: string }).url ?? '')) ||
+        extractCode(await manual.text().catch(() => ''))
+    } catch {
+      code = ''
+    }
+    if (!code) {
+      const res = await expoFetch(url, {
+        method: 'GET',
+        credentials: 'omit',
+        headers: { Accept: 'application/json, text/plain, */*' },
+        signal: controller.signal,
+      })
+      const finalUrl = String((res as { url?: string }).url ?? '')
+      const text = await res.text().catch(() => '')
+      code = extractCode(finalUrl) || extractCode(text)
+    }
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('易校园服务器连接超时，请检查网络后重试。')
@@ -334,13 +358,13 @@ async function exchangeShiroSession(
   } finally {
     clearTimeout(timer)
   }
-  if (!code) throw new Error('换取易校园会话失败，请重新登录。')
+  if (!code) throw new Error('换会话：未拿到授权 code，请重新登录。')
 
   const { env, shiroJID } = await postForm('/app/login/getUser4Authorize', {
     code,
     authType: 2,
   })
-  assertOk(env, '换取易校园会话失败，请重新登录。')
+  assertOk(env, '换取易校园会话失败，请重新登录。', '换会话')
   if (!shiroJID) {
     throw new Error('易校园未下发会话票，请重新登录。')
   }
@@ -359,12 +383,16 @@ export async function loginYixiaoyuanWithCode(
   const verificationCode = rawCode.replace(/\D/g, '')
   if (!verificationCode) throw new Error('请输入短信验证码。')
 
-  const loginEnv = await postJson(`${COMPUS}/login/doLoginByVerificationCode`, {
+  // ymId 是账号 id（登录响应 data.id），不是可随机生成的设备标识：
+  // 发码时随机 ymId 能过，但登录带随机 ymId 会被服务端判「鉴权失败」。
+  // 新设备登录先传空 ymId 让服务端按手机号认账号；若仍鉴权失败，
+  // 再依次用发码时的 ymId、换一张新 token 重试（验证码不因鉴权失败作废）。
+  const loginBody = (ymId: string, token: string) => ({
     mobilePhone: pending.phone,
     verificationCode,
     schoolCode: SCHOOL_CODE,
-    token: pending.token,
-    ymId: pending.ymId,
+    token,
+    ymId,
     deviceId: pending.deviceId,
     platform: PLATFORM,
     appVersion: APP_VERSION,
@@ -376,10 +404,43 @@ export async function loginYixiaoyuanWithCode(
     brand: 'vivo',
     clientId: pending.clientId,
     nt: Date.now(),
-    linkUserId: pending.ymId,
+    linkUserId: ymId,
     invitationCode: '',
   })
-  assertOk(loginEnv, '易校园登录失败，请核对验证码后重试。')
+  const attempts: { ymId: string; token: string }[] = [
+    { ymId: '', token: pending.token },
+    { ymId: pending.ymId, token: pending.token },
+  ]
+  let loginEnv: Envelope | null = null
+  let lastError: Error | null = null
+  for (let i = 0; i < attempts.length; i += 1) {
+    const env = await postJson(
+      `${COMPUS}/login/doLoginByVerificationCode`,
+      loginBody(attempts[i].ymId, attempts[i].token),
+    )
+    try {
+      assertOk(env, '易校园登录失败，请核对验证码后重试。', '登录')
+      loginEnv = env
+      break
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('易校园登录失败。')
+      if (!/鉴权失败/.test(lastError.message)) throw lastError
+      if (i === attempts.length - 1) {
+        // 最后一试：换一张新 token 再用空 ymId 登录。
+        const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
+        const fresh = typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
+        if (fresh) {
+          const retryEnv = await postJson(
+            `${COMPUS}/login/doLoginByVerificationCode`,
+            loginBody('', fresh),
+          )
+          assertOk(retryEnv, '易校园登录失败，请核对验证码后重试。', '登录')
+          loginEnv = retryEnv
+        }
+      }
+    }
+  }
+  if (!loginEnv) throw lastError ?? new Error('易校园登录失败，请重试。')
   const data = asRecord(loginEnv.data)
   const token = pickStr(data, ['token'])
   if (!token) throw new Error('易校园登录失败，未返回登录令牌。')
