@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.6",
-  "name": "常院通 v1.3.0-beta.6",
-  "body": "### 更新内容\n- **修复易校园登录「换授权：鉴权失败」**：验证码登录已能通过，但换热水会话时被拒的问题已修，重新获取验证码登录即可。\n\n### 技术细节\n- 根因：`ymId` 是 19 位账号 id，登录响应 `data.id` 以 JSON 数字返回时经 JS `JSON.parse` 丢精度（超过 2^53），拿改掉几位的 ymId 调 `getAuthToken` 被服务端判鉴权失败。改为保留登录响应原始文本，用正则按字符串精确提取 `id`/`ymId`/`userId`/`linkUserId`，不经数字解析。\n- `getAuthToken` 补齐 `schoolCode`/`appAllVersion`/`clientId`/`linkUserId` 字段；鉴权失败时依次用各候选 ymId 重试，成功用的 ymId 写回 session，`getCodeV2` 的 `unionid` 同步用精确值；`getAuthToken` 返回对象时兼容取 `ymAuthToken`/`authToken`/`token`。\n- 发布渠道：Beta `v1.3.0-beta.6`（versionCode 28），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.6",
-  "published_at": "2027-01-02T10:38:58Z",
+  "tag_name": "v1.3.0-beta.7",
+  "name": "常院通 v1.3.0-beta.7",
+  "body": "### 更新内容\n- **再修易校园登录「换授权：鉴权失败」**：逐字段对照抓包后重做登录链。装好后重新获取验证码登录；若这一次仍提示鉴权失败，再获取一次验证码登录即可（账号已记住，第二次会按原链路走）。\n\n### 技术细节\n- 逐字段对比抓包与代码：`getAuthToken` 成功请求只有 `appVersion/nt/ymId/deviceId/platform/token` 6 字段，beta6 多加的 `schoolCode/appAllVersion/clientId/linkUserId` 已删；登录响应 `data.id` 是 19 位数字字符串而非数字，beta6 的精度判断不成立，相关代码已移除。\n- 真正差异在身份绑定：抓包成功链发码、登录、`getAuthToken` 全程同一组真实 ymId + 固定 deviceId，登录响应换新 token 后换授权；此前用随机/空 ymId 登录虽能过，但换授权被拒。改为 deviceId/clientId 持久化（clientId 改回抓包的 15 位），首次登录学到 ymId 后立即持久化，之后发码/登录全程带真实 ymId；首次同验证码依次重试旧 token 换授权、带真实 ymId 二次登录（新/旧/新取 token 三种），登录请求体字段与顺序照抓包 18 字段。\n- 发布渠道：Beta `v1.3.0-beta.7`（versionCode 29），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.7",
+  "published_at": "2027-01-02T11:13:47Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.6.apk",
+      "name": "changyuantong-1.3.0-beta.7.apk",
       "size": 73834013,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.6/changyuantong-1.3.0-beta.6.apk",
-      "digest": "sha256:5844988812a5129d74e7d2dc3e73c9083792773eb9771d08279d251910dc9d79"
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.7/changyuantong-1.3.0-beta.7.apk",
+      "digest": "sha256:f5e6b82f21e84e1e2be92199f72a1d2e946a2e66b1e9b2e3eba41c42c0c041b8"
     }
   ]
 }
