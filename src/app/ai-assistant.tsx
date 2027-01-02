@@ -32,6 +32,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AiMarkdown } from '../components/AiMarkdown'
+import { ChangXiaotaoStatus, classifyXiaotaoActivity, type XiaotaoActivity } from '../components/ChangXiaotaoStatus'
 import { AnimatedSwitch } from '../components/AnimatedSwitch'
 import { appAlert } from '../components/AppDialog'
 import { PressableScale } from '../components/PressableScale'
@@ -103,6 +104,7 @@ export default function AiAssistantScreen() {
 
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
+  const [activity, setActivity] = useState<XiaotaoActivity | null>(null)
   const [expandedReasoning, setExpandedReasoning] = useState<Record<string, boolean>>({})
   const [historyOpen, setHistoryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -298,6 +300,7 @@ export default function AiAssistantScreen() {
   const stopStreaming = () => {
     abortRef.current?.abort()
     setStreaming(false)
+    setActivity(null)
   }
 
   const sendMessage = useCallback(
@@ -344,6 +347,7 @@ export default function AiAssistantScreen() {
       setConversations(baseList)
       setInput('')
       setStreaming(true)
+      setActivity(config.includeCampusContext ? 'preparing' : classifyXiaotaoActivity(text))
 
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60)
 
@@ -369,6 +373,7 @@ export default function AiAssistantScreen() {
           elecUnit: elec?.unit,
         })
 
+        setActivity(classifyXiaotaoActivity(text))
         const history = [...targetConv.messages, userMsg].map((m) => ({
           role: m.role,
           content: m.content,
@@ -386,8 +391,8 @@ export default function AiAssistantScreen() {
           history,
           signal: controller.signal,
           onDelta: ({ content, reasoning }) => {
-            if (content) accContent += content
-            if (reasoning) accReasoning += reasoning
+            if (content) { accContent += content; setActivity(classifyXiaotaoActivity(text) === 'coding' ? 'coding' : 'writing') }
+            if (reasoning) { accReasoning += reasoning; if (!accContent) setActivity('thinking') }
             setConversations((prev) =>
               prev.map((conv) => {
                 if (conv.id !== updatedConv.id) return conv
@@ -419,6 +424,8 @@ export default function AiAssistantScreen() {
           }
         })
         persistConversations(finalList)
+        setActivity('done')
+        setTimeout(() => setActivity((a) => (a === 'done' ? null : a)), 1600)
       } catch (err) {
         if (controller.signal.aborted) {
           setConversations((prev) => {
@@ -443,6 +450,7 @@ export default function AiAssistantScreen() {
         persistConversations(errList)
       } finally {
         setStreaming(false)
+        setActivity((a) => (a === 'done' ? a : null))
         abortRef.current = null
       }
     },
@@ -653,6 +661,8 @@ export default function AiAssistantScreen() {
             </View>
           )}
         </ScrollView>
+
+        {activity ? <ChangXiaotaoStatus activity={activity} /> : null}
 
         {/* 底部输入栏 */}
         <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}>

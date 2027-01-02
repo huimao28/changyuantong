@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { Stack } from 'expo-router'
+import { router, Stack, usePathname } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { BlurTargetView } from 'expo-blur'
@@ -25,9 +25,23 @@ import { ChargeProvider } from '../state/ChargeProvider'
 import { LaundryProvider } from '../state/LaundryProvider'
 import { ThemeProvider, useTheme } from '../state/ThemeProvider'
 import { UtilityProvider } from '../state/UtilityProvider'
+import { predictiveBack } from '../services/predictiveBack'
 
 function AppShell() {
   const { mode, colors } = useTheme()
+  const pathname = usePathname()
+
+  // 谷歌式预测式返回：能返回且不在网页页（网页后退优先）时启用原生手势预览
+  useEffect(() => {
+    predictiveBack.setEnabled(router.canGoBack() && pathname !== '/webview')
+  }, [pathname])
+
+  useEffect(() => {
+    const sub = predictiveBack.onCommit(() => {
+      if (router.canGoBack()) router.back()
+    })
+    return () => sub.remove()
+  }, [])
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null)
   const [agreementReady, setAgreementReady] = useState(false)
   const [agreed, setAgreed] = useState(false)
