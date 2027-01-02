@@ -662,7 +662,7 @@ export default function AiAssistantScreen() {
           )}
         </ScrollView>
 
-        {activity ? <ChangXiaotaoStatus activity={activity} /> : null}
+        {activity ? <ChangXiaotaoStatus activity={activity} top={insets.top + 62} /> : null}
 
         {/* 底部输入栏 */}
         <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}>

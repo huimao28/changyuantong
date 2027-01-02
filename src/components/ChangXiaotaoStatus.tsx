@@ -22,14 +22,15 @@ export function classifyXiaotaoActivity(text: string): XiaotaoActivity {
   return 'thinking'
 }
 
-const MASCOT = require('../../assets/ai-mascot-avatar.jpg')
+const MASCOT = require('../../assets/ai-mascot.jpg')
 
 /**
- * 会动的常小桃状态形象：下指令后浮在输入框上方，
- * 本体上下浮动+左右摇摆，道具按状态动——
- * 思考冒泡泡、查资料放大镜扫动、写代码敲击、写回复铅笔划动。
+ * 会动的常小桃状态形象（Muse 式布局）：下指令后大形象出现在顶部居中，
+ * 下方状态牌写明在干啥；动作与正在做的事对应——
+ * 整理信息翻书、思考冒泡泡、查资料举放大镜左右扫、写代码快速敲击点头、
+ * 写回复挥铅笔划动、弄好跳一下。
  */
-export function ChangXiaotaoStatus({ activity }: { activity: XiaotaoActivity }) {
+export function ChangXiaotaoStatus({ activity, top = 96 }: { activity: XiaotaoActivity; top?: number }) {
   const { colors } = useTheme()
   const styles = useMemo(() => createStyles(colors), [colors])
 
@@ -65,6 +66,11 @@ export function ChangXiaotaoStatus({ activity }: { activity: XiaotaoActivity }) 
     return () => loops.forEach((l) => l.stop())
   }, [bob, bubble, prop, sway])
 
+  // 动作幅度/节奏跟正在做的事对应
+  const bobAmp = activity === 'done' ? -14 : activity === 'coding' ? -5 : activity === 'searching' ? -3 : -7
+  const swayDeg = activity === 'searching' ? 9 : activity === 'writing' ? 6 : activity === 'coding' ? 3 : 5
+  const scanX = activity === 'searching' ? 10 : activity === 'writing' ? 5 : 0
+
   const Icon = activity === 'searching' ? Search
     : activity === 'coding' ? Code2
     : activity === 'writing' ? PenLine
@@ -75,7 +81,7 @@ export function ChangXiaotaoStatus({ activity }: { activity: XiaotaoActivity }) 
   return (
     <Animated.View
       pointerEvents="none"
-      style={[styles.card, { opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}
+      style={[styles.card, { top, opacity: pop, transform: [{ scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1] }) }] }]}
       accessibilityLabel={`常小桃${XIAOTAO_ACTIVITY_LABEL[activity]}`}
     >
       <View style={styles.stage}>
@@ -87,12 +93,12 @@ export function ChangXiaotaoStatus({ activity }: { activity: XiaotaoActivity }) 
                 style={[
                   styles.bubble,
                   {
-                    right: 2 + i * 9,
-                    width: 5 + i * 3,
-                    height: 5 + i * 3,
+                    right: 8 + i * 16,
+                    width: 9 + i * 5,
+                    height: 9 + i * 5,
                     borderRadius: 99,
                     opacity: bubble.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 0.9, 0] }),
-                    transform: [{ translateY: bubble.interpolate({ inputRange: [0, 1], outputRange: [0, -16 - i * 5] }) }],
+                    transform: [{ translateY: bubble.interpolate({ inputRange: [0, 1], outputRange: [0, -30 - i * 9] }) }],
                   },
                 ]}
               />
@@ -102,26 +108,27 @@ export function ChangXiaotaoStatus({ activity }: { activity: XiaotaoActivity }) 
         <Animated.View
           style={{
             transform: [
-              { translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [0, activity === 'done' ? -7 : -3.5] }) },
-              { rotate: sway.interpolate({ inputRange: [-1, 1], outputRange: ['-4deg', '4deg'] }) },
+              { translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [0, bobAmp] }) },
+              { translateX: sway.interpolate({ inputRange: [-1, 1], outputRange: [-scanX, scanX] }) },
+              { rotate: sway.interpolate({ inputRange: [-1, 1], outputRange: [`-${swayDeg}deg`, `${swayDeg}deg`] }) },
             ],
           }}
         >
-          <Image source={MASCOT} style={styles.mascot} />
+          <Image source={MASCOT} style={styles.mascot} resizeMode="cover" />
         </Animated.View>
         <Animated.View
           style={[
             styles.propBadge,
             {
               transform: [
-                { translateX: prop.interpolate({ inputRange: [0, 1], outputRange: [0, activity === 'searching' ? 5 : activity === 'writing' ? 4 : 0] }) },
-                { translateY: prop.interpolate({ inputRange: [0, 1], outputRange: [0, activity === 'coding' ? 3 : activity === 'searching' ? -3 : -2] }) },
-                { rotate: prop.interpolate({ inputRange: [0, 1], outputRange: ['0deg', activity === 'writing' ? '-18deg' : '12deg'] }) },
+                { translateX: prop.interpolate({ inputRange: [0, 1], outputRange: [0, activity === 'searching' ? 9 : activity === 'writing' ? 7 : activity === 'preparing' ? -6 : 0] }) },
+                { translateY: prop.interpolate({ inputRange: [0, 1], outputRange: [0, activity === 'coding' ? 5 : activity === 'searching' ? -5 : activity === 'preparing' ? -4 : -3] }) },
+                { rotate: prop.interpolate({ inputRange: [0, 1], outputRange: ['0deg', activity === 'writing' ? '-24deg' : activity === 'preparing' ? '-14deg' : '16deg'] }) },
               ],
             },
           ]}
         >
-          <Icon size={13} color={colors.onAccent} />
+          <Icon size={19} color={colors.onAccent} />
         </Animated.View>
       </View>
       <View style={styles.textCol}>
@@ -136,39 +143,49 @@ function createStyles(colors: ReturnType<typeof useTheme>['colors']) {
   return StyleSheet.create({
     card: {
       position: 'absolute',
-      alignSelf: 'center',
-      bottom: 92,
+      left: 0,
+      right: 0,
       zIndex: 20,
-      flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      paddingLeft: 8,
-      paddingRight: 16,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.line,
-      boxShadow: '0px 8px 24px rgba(0,0,0,0.16)',
     },
-    stage: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
-    mascot: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#FAF4EC' },
-    bubble: { position: 'absolute', top: 2, backgroundColor: colors.indigo },
+    stage: { width: 148, height: 148, alignItems: 'center', justifyContent: 'center' },
+    mascot: {
+      width: 132,
+      height: 132,
+      borderRadius: 66,
+      backgroundColor: '#FAF4EC',
+      borderWidth: 3,
+      borderColor: colors.indigoSoft,
+      boxShadow: '0px 12px 30px rgba(0,0,0,0.18)',
+    },
+    bubble: { position: 'absolute', top: 6, backgroundColor: colors.indigo },
     propBadge: {
       position: 'absolute',
-      right: -2,
-      bottom: -1,
-      width: 22,
-      height: 22,
-      borderRadius: 11,
+      right: 0,
+      bottom: 4,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.indigo,
-      borderWidth: 2,
+      borderWidth: 3,
       borderColor: colors.surface,
+      boxShadow: '0px 6px 16px rgba(0,0,0,0.18)',
     },
-    textCol: { gap: 1 },
-    name: { color: colors.text, fontSize: 12.5, fontWeight: '800' },
-    label: { color: colors.muted, fontSize: 11.5, fontWeight: '600' },
+    textCol: {
+      marginTop: -16,
+      alignItems: 'center',
+      gap: 1,
+      paddingHorizontal: 24,
+      paddingVertical: 8,
+      borderRadius: 24,
+      backgroundColor: colors.surface,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+      boxShadow: '0px 8px 24px rgba(0,0,0,0.14)',
+    },
+    name: { color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+    label: { color: colors.muted, fontSize: 12.5, fontWeight: '600', textAlign: 'center' },
   })
 }
