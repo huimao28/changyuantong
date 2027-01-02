@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.10",
-  "name": "常院通 v1.3.0-beta.10",
-  "body": "### 更新内容\n- **图形验证码能输字母了**：易校园图形验证码是字母加数字混排，之前输入框是数字键盘打不出字母。现在换成普通键盘，提示也改成「输入图片里的字符」。\n- **修校园 3D 闪退**：打开校园 3D 直接闪退的问题已修复。\n\n### 技术细节\n- 图形验证码输入框 `keyboardType` 由 `number-pad` 改为 `default`，关自动大写与自动纠错，输入过滤保留字母数字。\n- 3D 闪退根因：`@react-three/fiber` 原生入口依赖 `expo-asset`，此前只是传递依赖、未写进 `package.json`，Expo autolinking 没把原生模块打进 APK（beta9 APK dex 无 ExpoAsset 原生类），打开 3D 时 JS 调不到原生模块崩溃。现显式添加 `expo-asset ~58.0.21` 依赖与 config plugin。\n- 3D 场景 import 改显式 `@react-three/fiber/native`；关抗锯齿、阴影贴图 2048→1024降负载。\n- 发布渠道：Beta `v1.3.0-beta.10`（versionCode 32），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.10",
-  "published_at": "2027-01-02T13:03:38Z",
+  "tag_name": "v1.3.0-beta.11",
+  "name": "常院通 v1.3.0-beta.11",
+  "body": "### 更新内容\n- **修易校园换授权鉴权失败**：之前记住账号后每次都走同一条失败的登录链，还提示下次会好。现在每次先走实测能通过换授权的那条链，失败自动换其他方式重试，不用反复重发验证码碰运气。\n- **修校园 3D 闪退**：换掉打开即闪退的渲染层，3D 模型、拖动旋转、双指缩放、点建筑看说明都保留。\n\n### 技术细节\n- 根因：beta7 空 ymId 登录后 getAuthToken 实测通过；beta10 用持久化的真实 ymId 登录且 attempts 只试一次，换授权鉴权失败后下次仍走同一链。现每次先空 ymId 登录学 id，再依次兜底旧 token 换授权、同验证码带真实 ymId 二次登录（新/旧/新取 token），不再因已记住 ymId 只试一次。\n- 身份持久化双写 SecureStore + AsyncStorage、双读兜底；任一处读不到不再新建身份覆盖已记住的 ymId，deviceId/clientId 缺失时也保留 ymId。\n- 失败提示去掉「下次按原链路」的误导说法。\n- 3D：beta10 补齐 expo-asset 后仍闪退，dex 类名被 R8 混淆、无法靠字符串坐实缺模块。场景改 expo-gl GLView + three 直接渲染（同一份校准数据、相机手势、射线点选建筑、实例化树木、阴影），移除 @react-three/fiber 依赖，去掉 fiber/reconciler 层。\n- 发布渠道：Beta `v1.3.0-beta.11`（versionCode 33），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.11",
+  "published_at": "2027-01-02T13:28:25Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.10.apk",
-      "size": 76488369,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.10/changyuantong-1.3.0-beta.10.apk",
-      "digest": "sha256:da0a8a8294a0c1ddf7d79bcd2519c3f95fc7583f12c1969cd589a875946797f6"
+      "name": "changyuantong-1.3.0-beta.11.apk",
+      "size": 76197553,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.11/changyuantong-1.3.0-beta.11.apk",
+      "digest": "sha256:5918b4843ac61811813f48b0e281205dde3ad33c28a73697e844ed4489fdb2b2"
     }
   ]
 }
