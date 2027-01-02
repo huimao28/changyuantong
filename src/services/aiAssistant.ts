@@ -3,10 +3,8 @@ import { fetch as expoFetch } from 'expo/fetch'
 import * as SecureStore from 'expo-secure-store'
 import {
   AI_MASCOT_NAME,
-  OFFICIAL_AI_PROXY_KEY,
   OFFICIAL_AI_PROXY_MODEL,
-  OFFICIAL_AI_PROXY_URL,
-  hasOfficialAiProxy,
+  OFFICIAL_FREE_MODELS,
 } from '../config/ai'
 import type { Course, CurrentWeather, ScheduleSettings, WeatherDay } from '../types'
 import { isoDate, weekdayCN, weekNumberFor } from '../utils/date'
@@ -14,7 +12,7 @@ import { buildPeriodTimes } from '../utils/schedule'
 import { readCachedBalances } from './lowBalanceAlert'
 import { WEATHER_TEXT } from './weather'
 
-export type AiProviderMode = 'proxy' | 'byok'
+export type AiApiMode = 'chat' | 'responses'
 
 export type AiByokPresetId =
   | 'deepseek'
@@ -33,207 +31,218 @@ export interface AiPresetMeta {
 }
 
 export const AI_BYOK_PRESETS: AiPresetMeta[] = [
-  {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    hint: '也支持 deepseek-reasoner（深度思考）',
-  },
-  {
-    id: 'siliconflow',
-    name: '硅基流动',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    defaultModel: 'Qwen/Qwen2.5-7B-Instruct',
-    hint: '新用户有免费额度，支持 Qwen / DeepSeek 等模型',
-  },
-  {
-    id: 'zhipu',
-    name: '智谱 BigModel',
-    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultModel: 'glm-4-flash',
-    hint: 'glm-4-flash 免费可用',
-  },
-  {
-    id: 'doubao',
-    name: '豆包火山方舟',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
-    defaultModel: 'ep-请填写你的接入点ID',
-    hint: 'Model 填火山方舟推理接入点 ID',
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    hint: '标准 OpenAI 接口',
-  },
-  {
-    id: 'custom',
-    name: '自定义兼容接口',
-    baseUrl: '',
-    defaultModel: '',
-    hint: '任意兼容 /chat/completions 的中转或本地服务',
-  },
+  { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat', hint: '也支持 deepseek-reasoner（深度思考）' },
+  { id: 'siliconflow', name: '硅基流动', baseUrl: 'https://api.siliconflow.cn/v1', defaultModel: 'Qwen/Qwen2.5-7B-Instruct', hint: '新用户有免费额度，支持 Qwen / DeepSeek 等模型' },
+  { id: 'zhipu', name: '智谱 BigModel', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', defaultModel: 'glm-4-flash', hint: 'glm-4-flash 免费可用' },
+  { id: 'doubao', name: '豆包火山方舟', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', defaultModel: 'ep-请填写你的接入点ID', hint: 'Model 填火山方舟推理接入点 ID' },
+  { id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini', hint: '标准 OpenAI 接口' },
+  { id: 'custom', name: '自定义兼容接口', baseUrl: '', defaultModel: '', hint: '任意兼容 OpenAI 的中转或本地服务' },
 ]
 
+export const OFFICIAL_PROVIDER_ID = 'official-free-relay'
+
+export interface AiProvider {
+  id: string
+  kind: 'official' | 'byok'
+  name: string
+  preset: AiByokPresetId
+  baseUrl: string
+  appendV1: boolean
+  apiMode: AiApiMode
+  models: string[]
+  selectedModel: string
+}
+
 export interface AiConfig {
-  mode: AiProviderMode
-  /** 官方中转或自建中转覆盖配置（留空则使用构建期注入的环境变量） */
-  proxyUrl: string
-  proxyModel: string
-  /** BYOK 通用 OpenAI 兼容配置 */
-  byokPreset: AiByokPresetId
-  byokBaseUrl: string
-  byokModel: string
-  /** 是否自动附带本地课表 / 天气 / 余额上下文 */
+  providers: AiProvider[]
+  defaultProviderId: string
   includeCampusContext: boolean
-  /** 可选附加人设提示词 */
   customInstruction: string
 }
 
-export interface AiSecrets {
-  proxyKey: string
-  byokKey: string
+/** providerId -> API Key，仅存 SecureStore */
+export type AiSecrets = Record<string, string>
+
+export function officialProvider(selectedModel?: string): AiProvider {
+  const models = OFFICIAL_FREE_MODELS.map((m) => m.id)
+  return {
+    id: OFFICIAL_PROVIDER_ID,
+    kind: 'official',
+    name: '官方免费中转（硅基流动）',
+    preset: 'siliconflow',
+    baseUrl: 'https://ai.huimaotech.com',
+    appendV1: true,
+    apiMode: 'chat',
+    models,
+    selectedModel: selectedModel && models.includes(selectedModel) ? selectedModel : OFFICIAL_AI_PROXY_MODEL,
+  }
 }
 
-export interface AiMessage {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-  reasoning?: string
-  createdAt: number
+export function canonicalizeProviders(providers: AiProvider[]): AiProvider[] {
+  const officialOld = providers.find((p) => p.id === OFFICIAL_PROVIDER_ID || p.kind === 'official')
+  const rest = providers.filter((p) => p.id !== OFFICIAL_PROVIDER_ID && p.kind !== 'official')
+  return [officialProvider(officialOld?.selectedModel), ...rest]
 }
-
-export interface AiConversation {
-  id: string
-  title: string
-  messages: AiMessage[]
-  createdAt: number
-  updatedAt: number
-}
-
-const CONFIG_KEY = 'cyt.ai.config.v1'
-const SECRETS_KEY = 'cyt.ai.secrets.v1'
-const CONV_KEY = 'cyt.ai.conversations.v1'
-const MAX_CONVERSATIONS = 40
 
 export const DEFAULT_AI_CONFIG: AiConfig = {
-  mode: hasOfficialAiProxy ? 'proxy' : 'byok',
-  proxyUrl: OFFICIAL_AI_PROXY_URL,
-  proxyModel: OFFICIAL_AI_PROXY_MODEL,
-  byokPreset: 'deepseek',
-  byokBaseUrl: AI_BYOK_PRESETS[0].baseUrl,
-  byokModel: AI_BYOK_PRESETS[0].defaultModel,
+  providers: [officialProvider()],
+  defaultProviderId: OFFICIAL_PROVIDER_ID,
   includeCampusContext: true,
   customInstruction: '',
 }
 
-export const EMPTY_AI_SECRETS: AiSecrets = {
-  proxyKey: OFFICIAL_AI_PROXY_KEY,
-  byokKey: '',
+export const EMPTY_AI_SECRETS: AiSecrets = {}
+
+
+export interface AiMessage { id: string; role: 'user' | 'assistant'; content: string; reasoning?: string; createdAt: number }
+export interface AiConversation { id: string; title: string; messages: AiMessage[]; createdAt: number; updatedAt: number }
+
+const CONFIG_KEY = 'cyt.ai.config.v2'
+const LEGACY_CONFIG_KEY = 'cyt.ai.config.v1'
+const SECRETS_KEY = 'cyt.ai.secrets.v2'
+const LEGACY_SECRETS_KEY = 'cyt.ai.secrets.v1'
+const CONV_KEY = 'cyt.ai.conversations.v1'
+const MAX_CONVERSATIONS = 40
+
+function normalizeProvider(raw: Partial<AiProvider>): AiProvider | null {
+  if (!raw || typeof raw.id !== 'string' || !raw.id) return null
+  const preset = AI_BYOK_PRESETS.some((p) => p.id === raw.preset) ? (raw.preset as AiByokPresetId) : 'custom'
+  const models = Array.isArray(raw.models) ? raw.models.filter((m): m is string => typeof m === 'string' && !!m.trim()).map((m) => m.trim()) : []
+  return {
+    id: raw.id,
+    kind: 'byok',
+    name: (raw.name ?? '').trim() || AI_BYOK_PRESETS.find((p) => p.id === preset)?.name || '自定义 Provider',
+    preset,
+    baseUrl: (raw.baseUrl ?? '').trim().replace(/\/+$/, ''),
+    appendV1: typeof raw.appendV1 === 'boolean' ? raw.appendV1 : false,
+    apiMode: raw.apiMode === 'responses' ? 'responses' : 'chat',
+    models,
+    selectedModel: (raw.selectedModel ?? '').trim() || models[0] || '',
+  }
 }
 
 export async function readAiConfig(): Promise<AiConfig> {
   try {
     const raw = await AsyncStorage.getItem(CONFIG_KEY)
-    if (!raw) return DEFAULT_AI_CONFIG
-    const parsed = JSON.parse(raw) as Partial<AiConfig>
-    return {
-      mode: parsed.mode === 'proxy' || parsed.mode === 'byok' ? parsed.mode : DEFAULT_AI_CONFIG.mode,
-      proxyUrl: (parsed.proxyUrl ?? '').trim() || OFFICIAL_AI_PROXY_URL,
-      proxyModel: (parsed.proxyModel ?? '').trim() || OFFICIAL_AI_PROXY_MODEL,
-      byokPreset: AI_BYOK_PRESETS.some((p) => p.id === parsed.byokPreset)
-        ? (parsed.byokPreset as AiByokPresetId)
-        : 'deepseek',
-      byokBaseUrl: (parsed.byokBaseUrl ?? '').trim() || AI_BYOK_PRESETS[0].baseUrl,
-      byokModel: (parsed.byokModel ?? '').trim() || AI_BYOK_PRESETS[0].defaultModel,
-      includeCampusContext:
-        typeof parsed.includeCampusContext === 'boolean' ? parsed.includeCampusContext : true,
-      customInstruction: typeof parsed.customInstruction === 'string' ? parsed.customInstruction : '',
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AiConfig>
+      const providers = canonicalizeProviders(
+        (Array.isArray(parsed.providers) ? parsed.providers : [])
+          .map((p) => (p?.kind === 'official' ? officialProvider(p.selectedModel) : normalizeProvider(p)))
+          .filter((p): p is AiProvider => !!p),
+      )
+      return {
+        providers,
+        defaultProviderId: providers.some((p) => p.id === parsed.defaultProviderId) ? (parsed.defaultProviderId as string) : OFFICIAL_PROVIDER_ID,
+        includeCampusContext: typeof parsed.includeCampusContext === 'boolean' ? parsed.includeCampusContext : true,
+        customInstruction: typeof parsed.customInstruction === 'string' ? parsed.customInstruction : '',
+      }
     }
-  } catch {
-    return DEFAULT_AI_CONFIG
-  }
+    // v1 迁移：旧 BYOK / 自建中转变成普通 Provider，官方始终置顶锁定
+    const legacyRaw = await AsyncStorage.getItem(LEGACY_CONFIG_KEY)
+    if (legacyRaw) {
+      const old = JSON.parse(legacyRaw) as Record<string, unknown>
+      const providers: AiProvider[] = [officialProvider(typeof old.proxyModel === 'string' ? old.proxyModel : undefined)]
+      let defaultId = OFFICIAL_PROVIDER_ID
+      const proxyUrl = typeof old.proxyUrl === 'string' ? old.proxyUrl.trim().replace(/\/+$/, '') : ''
+      if (proxyUrl && proxyUrl !== 'https://ai.huimaotech.com' && proxyUrl !== 'https://ai.huimaotech.com/v1') {
+        providers.push({ id: 'migrated-proxy', kind: 'byok', name: '自建中转', preset: 'custom', baseUrl: proxyUrl, appendV1: false, apiMode: 'chat', models: typeof old.proxyModel === 'string' && old.proxyModel ? [old.proxyModel] : [], selectedModel: typeof old.proxyModel === 'string' ? old.proxyModel : '' })
+        if (old.mode === 'proxy') defaultId = 'migrated-proxy'
+      }
+      const byokBaseUrl = typeof old.byokBaseUrl === 'string' ? old.byokBaseUrl.trim() : ''
+      const byokModel = typeof old.byokModel === 'string' ? old.byokModel.trim() : ''
+      if (byokBaseUrl) {
+        const preset = AI_BYOK_PRESETS.some((p) => p.id === old.byokPreset) ? (old.byokPreset as AiByokPresetId) : 'custom'
+        providers.push({ id: 'migrated-byok', kind: 'byok', name: AI_BYOK_PRESETS.find((p) => p.id === preset)?.name ?? '自定义 Provider', preset, baseUrl: byokBaseUrl.replace(/\/+$/, ''), appendV1: false, apiMode: 'chat', models: byokModel ? [byokModel] : [], selectedModel: byokModel })
+        if (old.mode === 'byok') defaultId = 'migrated-byok'
+      }
+      const migrated: AiConfig = {
+        providers,
+        defaultProviderId: defaultId,
+        includeCampusContext: typeof old.includeCampusContext === 'boolean' ? old.includeCampusContext : true,
+        customInstruction: typeof old.customInstruction === 'string' ? old.customInstruction : '',
+      }
+      await saveAiConfig(migrated)
+      return migrated
+    }
+  } catch { /* fall through */ }
+  return DEFAULT_AI_CONFIG
 }
 
-export async function saveAiConfig(config: AiConfig): Promise<void> {
-  await AsyncStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+export async function saveAiConfig(config: AiConfig): Promise<AiConfig> {
+  const providers = canonicalizeProviders(config.providers)
+  const next: AiConfig = { ...config, providers, defaultProviderId: providers.some((p) => p.id === config.defaultProviderId) ? config.defaultProviderId : OFFICIAL_PROVIDER_ID }
+  await AsyncStorage.setItem(CONFIG_KEY, JSON.stringify(next))
+  return next
 }
 
 export async function readAiSecrets(): Promise<AiSecrets> {
   try {
     const raw = await SecureStore.getItemAsync(SECRETS_KEY)
-    if (!raw) return EMPTY_AI_SECRETS
-    const parsed = JSON.parse(raw) as Partial<AiSecrets>
-    return {
-      proxyKey: (parsed.proxyKey ?? '').trim() || OFFICIAL_AI_PROXY_KEY,
-      byokKey: (parsed.byokKey ?? '').trim(),
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const out: AiSecrets = {}
+      for (const [k, v] of Object.entries(parsed)) if (k !== OFFICIAL_PROVIDER_ID && typeof v === 'string' && v.trim()) out[k] = v.trim()
+      return out
     }
-  } catch {
-    return EMPTY_AI_SECRETS
-  }
+    const legacyRaw = await SecureStore.getItemAsync(LEGACY_SECRETS_KEY)
+    if (legacyRaw) {
+      const old = JSON.parse(legacyRaw) as { proxyKey?: string; byokKey?: string }
+      const out: AiSecrets = {}
+      if (old.proxyKey?.trim()) out['migrated-proxy'] = old.proxyKey.trim()
+      if (old.byokKey?.trim()) out['migrated-byok'] = old.byokKey.trim()
+      await SecureStore.setItemAsync(SECRETS_KEY, JSON.stringify(out))
+      return out
+    }
+  } catch { /* ignore */ }
+  return {}
 }
 
-export async function saveAiSecrets(patch: Partial<AiSecrets>): Promise<AiSecrets> {
-  const cur = await readAiSecrets()
-  const next: AiSecrets = {
-    proxyKey: (patch.proxyKey ?? cur.proxyKey).trim(),
-    byokKey: (patch.byokKey ?? cur.byokKey).trim(),
-  }
+export async function saveAiSecrets(secrets: AiSecrets): Promise<AiSecrets> {
+  const next: AiSecrets = {}
+  for (const [k, v] of Object.entries(secrets)) if (k !== OFFICIAL_PROVIDER_ID && v?.trim()) next[k] = v.trim()
   await SecureStore.setItemAsync(SECRETS_KEY, JSON.stringify(next))
   return next
 }
 
-export function resolveActiveEndpoint(
-  config: AiConfig,
-  secrets: AiSecrets,
-): { ready: boolean; label: string; baseUrl: string; apiKey: string; model: string; reason?: string } {
-  if (config.mode === 'proxy') {
-    const baseUrl = (config.proxyUrl || OFFICIAL_AI_PROXY_URL).trim().replace(/\/+$/, '')
-    const apiKey = (secrets.proxyKey || OFFICIAL_AI_PROXY_KEY).trim()
-    const model = (config.proxyModel || OFFICIAL_AI_PROXY_MODEL).trim() || 'deepseek-chat'
-    if (!baseUrl) {
-      return {
-        ready: false,
-        label: '官方中转（未配置）',
-        baseUrl: '',
-        apiKey: '',
-        model,
-        reason: '官方中转地址尚未配置，可在设置中填入自建中转地址，或切换到自备 Key（BYOK）模式。',
-      }
-    }
-    return {
-      ready: true,
-      label: `中转 · ${model}`,
-      baseUrl,
-      apiKey,
-      model,
-    }
-  }
+export function providerBaseUrl(provider: AiProvider): string {
+  const base = provider.baseUrl.trim().replace(/\/+$/, '')
+  if (!base) return ''
+  return provider.appendV1 && !/\/v1$/i.test(base) ? `${base}/v1` : base
+}
 
-  const baseUrl = config.byokBaseUrl.trim().replace(/\/+$/, '')
-  const apiKey = secrets.byokKey.trim()
-  const model = config.byokModel.trim()
-  const presetName = AI_BYOK_PRESETS.find((p) => p.id === config.byokPreset)?.name ?? '自定义'
-  if (!baseUrl || !apiKey || !model) {
-    return {
-      ready: false,
-      label: `${presetName}（未配置）`,
-      baseUrl,
-      apiKey,
-      model,
-      reason: '请先在右上角设置中填写 API Base URL、API Key 与模型名称。',
-    }
-  }
+export function resolveActiveEndpoint(config: AiConfig, secrets: AiSecrets) {
+  const provider = config.providers.find((p) => p.id === config.defaultProviderId) ?? config.providers[0] ?? officialProvider()
+  const baseUrl = providerBaseUrl(provider)
+  const apiKey = provider.kind === 'official' ? '' : (secrets[provider.id] ?? '')
+  const model = provider.selectedModel || provider.models[0] || ''
+  const ready = !!baseUrl && !!model && (provider.kind === 'official' || !!apiKey)
   return {
-    ready: true,
-    label: `${presetName} · ${model}`,
+    ready,
+    provider,
+    label: `${provider.name} · ${model || '未选模型'}`,
     baseUrl,
     apiKey,
     model,
+    apiMode: provider.apiMode,
+    reason: ready ? undefined : '请先在 AI 接口配置中补齐 Provider 的 Base URL、API Key，并选择模型。',
   }
 }
+
+export async function fetchProviderModels(provider: Pick<AiProvider, 'baseUrl' | 'appendV1'>, apiKey: string): Promise<string[]> {
+  const base = providerBaseUrl(provider as AiProvider)
+  if (!base) throw new Error('请先填写 API Base URL')
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (apiKey.trim()) headers.Authorization = `Bearer ${apiKey.trim()}`
+  const res = await expoFetch(`${base}/models`, { method: 'GET', headers })
+  if (!res.ok) throw new Error(`获取模型失败（HTTP ${res.status}），请检查 Base URL 与 Key`)
+  const json = (await res.json()) as { data?: { id?: string }[] }
+  const models = (json.data ?? []).map((m) => m.id?.trim() ?? '').filter(Boolean)
+  if (!models.length) throw new Error('接口未返回可用模型')
+  return [...new Set(models)].sort((a, b) => a.localeCompare(b))
+}
+
+
 
 export async function loadAiConversations(): Promise<AiConversation[]> {
   try {
@@ -404,14 +413,15 @@ export async function streamAiChat(params: {
   baseUrl: string
   apiKey: string
   model: string
+  apiMode?: AiApiMode
   systemPrompt: string
   history: { role: 'user' | 'assistant'; content: string }[]
   signal?: AbortSignal
   onDelta: (delta: { content?: string; reasoning?: string }) => void
 }): Promise<{ content: string; reasoning: string }> {
-  const endpoint = params.baseUrl.endsWith('/chat/completions')
-    ? params.baseUrl
-    : `${params.baseUrl.replace(/\/+$/, '')}/chat/completions`
+  const isResponses = params.apiMode === 'responses'
+  const cleanBase = params.baseUrl.replace(/\/+$/, '').replace(/\/(chat\/completions|responses)$/, '')
+  const endpoint = `${cleanBase}/${isResponses ? 'responses' : 'chat/completions'}`
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -430,12 +440,11 @@ export async function streamAiChat(params: {
     method: 'POST',
     headers,
     signal: params.signal,
-    body: JSON.stringify({
-      model: params.model,
-      messages,
-      stream: true,
-      temperature: 0.7,
-    }),
+    body: JSON.stringify(
+      isResponses
+        ? { model: params.model, input: messages, stream: true, temperature: 0.7 }
+        : { model: params.model, messages, stream: true, temperature: 0.7 },
+    ),
   })
 
   if (!res.ok) {
@@ -455,9 +464,11 @@ export async function streamAiChat(params: {
   if (contentType.includes('application/json') && !contentType.includes('text/event-stream')) {
     const json = (await res.json()) as {
       choices?: { message?: { content?: string; reasoning_content?: string } }[]
+      output_text?: string
+      output?: { content?: { text?: string }[] }[]
     }
     const msg = json.choices?.[0]?.message
-    const content = msg?.content ?? ''
+    const content = msg?.content ?? json.output_text ?? json.output?.flatMap((o) => o.content ?? []).map((c) => c.text ?? '').join('') ?? ''
     const reasoning = msg?.reasoning_content ?? ''
     if (content || reasoning) {
       params.onDelta({ content: content || undefined, reasoning: reasoning || undefined })
@@ -485,10 +496,17 @@ export async function streamAiChat(params: {
     if (!dataStr || dataStr === '[DONE]') return
     try {
       const parsed = JSON.parse(dataStr) as {
+        type?: string
+        delta?: string
         choices?: {
           delta?: { content?: string; reasoning_content?: string; reasoning?: string }
           message?: { content?: string; reasoning_content?: string }
         }[]
+      }
+      if (parsed.type === 'response.output_text.delta' && typeof parsed.delta === 'string') {
+        fullContent += parsed.delta
+        params.onDelta({ content: parsed.delta })
+        return
       }
       const choice = parsed.choices?.[0]
       const delta = choice?.delta ?? choice?.message

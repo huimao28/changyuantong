@@ -14,6 +14,8 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Check,
+  ChevronRight,
   Trash2,
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
@@ -32,24 +34,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AiMarkdown } from '../components/AiMarkdown'
 import { AnimatedSwitch } from '../components/AnimatedSwitch'
 import { appAlert } from '../components/AppDialog'
-import { GlassSegmented } from '../components/PaperUI'
 import { PressableScale } from '../components/PressableScale'
 import { showToast } from '../components/Toast'
 import { Sheet } from '../components/ui'
-import {
-  AI_MASCOT_NAME,
-  AI_MASCOT_TAGLINE,
-  OFFICIAL_AI_PROXY_URL,
-  OFFICIAL_FREE_MODELS,
-  hasOfficialAiProxy,
-} from '../config/ai'
+import { AI_MASCOT_NAME, AI_MASCOT_TAGLINE, OFFICIAL_FREE_MODELS } from '../config/ai'
 import {
   AI_BYOK_PRESETS,
   buildCampusSystemPrompt,
   createNewConversation,
   DEFAULT_AI_CONFIG,
   EMPTY_AI_SECRETS,
+  fetchProviderModels,
   loadAiConversations,
+  OFFICIAL_PROVIDER_ID,
   readAiConfig,
   readAiSecrets,
   resolveActiveEndpoint,
@@ -57,10 +54,12 @@ import {
   saveAiConversations,
   saveAiSecrets,
   streamAiChat,
+  type AiApiMode,
   type AiByokPresetId,
   type AiConfig,
   type AiConversation,
   type AiMessage,
+  type AiProvider,
   type AiSecrets,
 } from '../services/aiAssistant'
 import { useApp } from '../state/AppProvider'
@@ -108,10 +107,15 @@ export default function AiAssistantScreen() {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // Settings draft
-  const [draftConfig, setDraftConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG)
-  const [draftProxyKey, setDraftProxyKey] = useState('')
-  const [draftByokKey, setDraftByokKey] = useState('')
+  const [modelOpen, setModelOpen] = useState(false)
+  const [settingsView, setSettingsView] = useState<'list' | 'add' | 'edit'>('list')
+  const [editingId, setEditingId] = useState<string>('')
+  const [draftName, setDraftName] = useState('')
+  const [draftPreset, setDraftPreset] = useState<AiByokPresetId>('deepseek')
+  const [draftBaseUrl, setDraftBaseUrl] = useState('')
+  const [draftKey, setDraftKey] = useState('')
+  const [draftAppendV1, setDraftAppendV1] = useState(false)
+  const [draftApiMode, setDraftApiMode] = useState<AiApiMode>('chat')
   const [savingSettings, setSavingSettings] = useState(false)
 
   const abortRef = useRef<AbortController | null>(null)
@@ -124,9 +128,6 @@ export default function AiAssistantScreen() {
         if (!active) return
         setConfig(cfg)
         setSecrets(sec)
-        setDraftConfig(cfg)
-        setDraftProxyKey(sec.proxyKey)
-        setDraftByokKey(sec.byokKey)
         if (convs.length > 0) {
           setConversations(convs)
           setActiveId(convs[0].id)
@@ -192,39 +193,106 @@ export default function AiAssistantScreen() {
   )
 
   const openSettings = useCallback(() => {
-    setDraftConfig(config)
-    setDraftProxyKey(secrets.proxyKey)
-    setDraftByokKey(secrets.byokKey)
+    setSettingsView('list')
     setSettingsOpen(true)
-  }, [config, secrets.byokKey, secrets.proxyKey])
+  }, [])
+
+  const persistConfig = useCallback(async (next: AiConfig, nextSecrets?: AiSecrets) => {
+    const saved = await saveAiConfig(next)
+    setConfig(saved)
+    if (nextSecrets) setSecrets(await saveAiSecrets(nextSecrets))
+    return saved
+  }, [])
+
+  const setDefaultProvider = useCallback(
+    (id: string) => void persistConfig({ ...config, defaultProviderId: id }),
+    [config, persistConfig],
+  )
+
+  const selectModel = useCallback(
+    (model: string) => {
+      const providers = config.providers.map((p) =>
+        p.id === config.defaultProviderId ? { ...p, selectedModel: model } : p,
+      )
+      void persistConfig({ ...config, providers })
+      setModelOpen(false)
+    },
+    [config, persistConfig],
+  )
+
+  const openAdd = () => {
+    const preset = AI_BYOK_PRESETS[0]
+    setEditingId('')
+    setDraftPreset(preset.id)
+    setDraftName(preset.name)
+    setDraftBaseUrl(preset.baseUrl)
+    setDraftKey('')
+    setDraftAppendV1(false)
+    setDraftApiMode('chat')
+    setSettingsView('add')
+  }
+
+  const openEdit = (provider: AiProvider) => {
+    setEditingId(provider.id)
+    setDraftPreset(provider.preset)
+    setDraftName(provider.name)
+    setDraftBaseUrl(provider.baseUrl)
+    setDraftKey('')
+    setDraftAppendV1(provider.appendV1)
+    setDraftApiMode(provider.apiMode)
+    setSettingsView('edit')
+  }
 
   const applyPreset = (presetId: AiByokPresetId) => {
     const preset = AI_BYOK_PRESETS.find((p) => p.id === presetId)
     if (!preset) return
-    setDraftConfig((prev) => ({
-      ...prev,
-      byokPreset: presetId,
-      byokBaseUrl: preset.baseUrl || prev.byokBaseUrl,
-      byokModel: preset.defaultModel || prev.byokModel,
-    }))
+    setDraftPreset(presetId)
+    if (preset.baseUrl) setDraftBaseUrl(preset.baseUrl)
+    if (!draftName.trim() || AI_BYOK_PRESETS.some((p) => p.name === draftName.trim())) setDraftName(preset.name)
   }
 
-  const handleSaveSettings = async () => {
+  const handleSaveProvider = async () => {
     if (savingSettings) return
+    const editing = config.providers.find((p) => p.id === editingId)
+    if (editing?.kind === 'official') return
+    if (!draftBaseUrl.trim()) { showToast('请填写 API Base URL'); return }
     setSavingSettings(true)
     try {
-      await saveAiConfig(draftConfig)
-      const savedSec = await saveAiSecrets({
-        proxyKey: draftProxyKey,
-        byokKey: draftByokKey,
-      })
-      setConfig(draftConfig)
-      setSecrets(savedSec)
-      setSettingsOpen(false)
-      showToast('常小桃 AI 配置已保存')
-    } finally {
-      setSavingSettings(false)
-    }
+      const id = editing?.id ?? `provider_${Date.now()}`
+      const key = draftKey.trim() || secrets[id] || ''
+      let models = editing?.models ?? []
+      try {
+        models = await fetchProviderModels({ baseUrl: draftBaseUrl.trim(), appendV1: draftAppendV1 }, key)
+      } catch (e) {
+        if (!models.length) {
+          const presetModel = AI_BYOK_PRESETS.find((p) => p.id === draftPreset)?.defaultModel
+          if (presetModel && !presetModel.includes('请填写')) models = [presetModel]
+        }
+        showToast(e instanceof Error ? e.message : '获取模型失败，可稍后重试')
+      }
+      const provider: AiProvider = {
+        id, kind: 'byok', name: draftName.trim() || '自定义 Provider', preset: draftPreset,
+        baseUrl: draftBaseUrl.trim().replace(/\/+$/, ''), appendV1: draftAppendV1, apiMode: draftApiMode,
+        models, selectedModel: editing?.selectedModel && models.includes(editing.selectedModel) ? editing.selectedModel : models[0] ?? '',
+      }
+      const providers = editing ? config.providers.map((p) => (p.id === id ? provider : p)) : [...config.providers, provider]
+      await persistConfig({ ...config, providers, defaultProviderId: id }, { ...secrets, [id]: key })
+      setSettingsView('list')
+      showToast('Provider 已保存并设为默认')
+    } finally { setSavingSettings(false) }
+  }
+
+  const deleteProvider = (provider: AiProvider) => {
+    if (provider.kind === 'official') return
+    appAlert('删除 Provider', `确定删除「${provider.name}」吗？`, [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => {
+        const providers = config.providers.filter((p) => p.id !== provider.id)
+        const nextSecrets = { ...secrets }; delete nextSecrets[provider.id]
+        void persistConfig({ ...config, providers, defaultProviderId: config.defaultProviderId === provider.id ? OFFICIAL_PROVIDER_ID : config.defaultProviderId }, nextSecrets)
+        setSettingsView('list')
+      } },
+    ])
   }
 
   const stopStreaming = () => {
@@ -313,6 +381,7 @@ export default function AiAssistantScreen() {
           baseUrl: endpoint.baseUrl,
           apiKey: endpoint.apiKey,
           model: endpoint.model,
+          apiMode: endpoint.apiMode,
           systemPrompt,
           history,
           signal: controller.signal,
@@ -412,7 +481,7 @@ export default function AiAssistantScreen() {
             <ArrowLeft size={20} color={colors.text} />
           </PressableScale>
 
-          <PressableScale onPress={openSettings} style={styles.titleCenter}>
+          <PressableScale onPress={() => setModelOpen(true)} style={styles.titleCenter}>
             <Text style={styles.topTitle}>{AI_MASCOT_NAME}</Text>
             <View style={styles.endpointPill}>
               <View
@@ -422,7 +491,7 @@ export default function AiAssistantScreen() {
                 ]}
               />
               <Text style={styles.endpointText} numberOfLines={1}>
-                {endpoint.label}
+                {endpoint.model || endpoint.label} ▾
               </Text>
             </View>
           </PressableScale>
@@ -695,193 +764,115 @@ export default function AiAssistantScreen() {
         </ScrollView>
       </Sheet>
 
-      {/* AI 配置抽屉（官方中转 + BYOK 通用 OpenAI 兼容接口） */}
+      {/* 模型选择（主界面） */}
+      <Sheet visible={modelOpen} onClose={() => setModelOpen(false)} title="选择模型" subtitle={endpoint.provider.name}>
+        <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+          <View style={styles.historyList}>
+            {(endpoint.provider.models.length ? endpoint.provider.models : [endpoint.model].filter(Boolean)).map((model) => {
+              const active = model === endpoint.model
+              const meta = OFFICIAL_FREE_MODELS.find((m) => m.id === model)
+              return (
+                <PressableScale key={model} onPress={() => selectModel(model)} style={[styles.providerRow, active && { backgroundColor: colors.indigoSoft }]}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.historyTitle}>{meta ? `${meta.label} · ${meta.tag}` : model}</Text>
+                    {meta ? <Text style={styles.historyMeta}>{model}</Text> : null}
+                  </View>
+                  {active ? <Check size={18} color={colors.indigo} /> : null}
+                </PressableScale>
+              )
+            })}
+          </View>
+        </ScrollView>
+      </Sheet>
+
+      {/* AI 接口配置：Provider 列表 / 新增 / 编辑 */}
       <Sheet
         visible={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        title={`${AI_MASCOT_NAME} AI 接口配置`}
-        subtitle="支持官方中转与自备 OpenAI 兼容 Key（密钥仅存本机 SecureStore）"
+        title={settingsView === 'list' ? 'AI 接口配置' : settingsView === 'add' ? '新增 Provider' : '编辑 Provider'}
+        subtitle={settingsView === 'list' ? '点左侧设置，点右侧设默认；模型在主界面选择。' : '密钥仅加密存于本机 SecureStore'}
       >
-        <ScrollView style={{ maxHeight: 490 }} showsVerticalScrollIndicator={false}>
-          <GlassSegmented
-            options={[
-              { value: 'proxy', label: '官方 / 自建中转' },
-              { value: 'byok', label: '自备 Key (BYOK)' },
-            ]}
-            value={draftConfig.mode}
-            onChange={(value) =>
-              setDraftConfig((prev) => ({ ...prev, mode: value }))
-            }
-          />
-
-          {draftConfig.mode === 'proxy' ? (
-            <View style={styles.formSection}>
-              <Text style={styles.formHint}>
-                {hasOfficialAiProxy
-                  ? '已内置官方中转（仅开放硅基流动免费模型），直接选择模型即可开聊，也可覆盖为自建中转。'
-                  : '当前安装包尚未内置官方中转地址；你可以填入自建中转 URL / 模型，或切到右侧「自备 Key」。'}
-              </Text>
-              <Text style={styles.fieldLabel}>官方免费模型（硅基流动）</Text>
-              <View style={styles.presetWrap}>
-                {OFFICIAL_FREE_MODELS.map((m) => {
-                  const active = draftConfig.proxyModel === m.id
+        <ScrollView style={{ maxHeight: 540 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {settingsView === 'list' ? (
+            <View>
+              <View style={styles.providerHead}>
+                <Text style={styles.providerHeadTitle}>Provider 列表</Text>
+                <PressableScale onPress={openAdd} style={styles.addBtn}><Text style={styles.addBtnText}>+ 新增 Provider</Text></PressableScale>
+              </View>
+              <View style={styles.historyList}>
+                {config.providers.map((provider) => {
+                  const isDefault = provider.id === config.defaultProviderId
+                  const host = provider.baseUrl.replace(/^https?:\/\//, '')
                   return (
-                    <PressableScale
-                      key={m.id}
-                      onPress={() =>
-                        setDraftConfig((prev) => ({
-                          ...prev,
-                          proxyUrl: prev.proxyUrl.trim() || OFFICIAL_AI_PROXY_URL,
-                          proxyModel: m.id,
-                        }))
-                      }
-                      style={[
-                        styles.presetChip,
-                        active && { backgroundColor: colors.indigo },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetText,
-                          active && { color: colors.onAccent },
-                        ]}
-                      >
-                        {m.label} · {m.tag}
-                      </Text>
-                    </PressableScale>
+                    <View key={provider.id} style={styles.providerCard}>
+                      <PressableScale onPress={() => openEdit(provider)} style={styles.providerMain}>
+                        <Text style={styles.providerName} numberOfLines={2}>{provider.name}</Text>
+                        <Text style={styles.historyMeta} numberOfLines={1}>{host}</Text>
+                        <Text style={styles.historyMeta}>{provider.kind === 'official' ? `官方免费中转 · 免 Key · ${provider.models.length} 个模型` : `${secrets[provider.id] ? 'Key 已配置' : '未配置 Key'} · ${provider.models.length} 个模型`}</Text>
+                      </PressableScale>
+                      <View style={styles.providerDivider} />
+                      <PressableScale onPress={() => setDefaultProvider(provider.id)} style={styles.providerDefault}>
+                        {isDefault ? <Check size={20} color={colors.indigo} /> : <ChevronRight size={20} color={colors.muted} />}
+                        <Text style={[styles.historyMeta, isDefault && { color: colors.indigo, fontWeight: '700' }]}>{isDefault ? '默认' : '设默认'}</Text>
+                      </PressableScale>
+                    </View>
                   )
                 })}
               </View>
-              <Text style={styles.fieldLabel}>中转 Base URL（OpenAI 兼容 /v1）</Text>
-              <TextInput
-                value={draftConfig.proxyUrl}
-                onChangeText={(t) =>
-                  setDraftConfig((prev) => ({ ...prev, proxyUrl: t }))
-                }
-                placeholder={OFFICIAL_AI_PROXY_URL}
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
-              <Text style={styles.fieldLabel}>中转令牌 / Key（官方中转留空即可）</Text>
-              <TextInput
-                value={draftProxyKey}
-                onChangeText={setDraftProxyKey}
-                placeholder="官方中转免填，自建中转可填令牌"
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-                style={styles.input}
-              />
-              <Text style={styles.fieldLabel}>模型名称</Text>
-              <TextInput
-                value={draftConfig.proxyModel}
-                onChangeText={(t) =>
-                  setDraftConfig((prev) => ({ ...prev, proxyModel: t }))
-                }
-                placeholder="Qwen/Qwen3-8B"
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
-            </View>
-          ) : (
-            <View style={styles.formSection}>
-              <Text style={styles.fieldLabel}>快捷平台预设</Text>
-              <View style={styles.presetWrap}>
-                {AI_BYOK_PRESETS.map((p) => {
-                  const active = draftConfig.byokPreset === p.id
-                  return (
-                    <PressableScale
-                      key={p.id}
-                      onPress={() => applyPreset(p.id)}
-                      style={[
-                        styles.presetChip,
-                        active && { backgroundColor: colors.indigo },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetText,
-                          active && { color: colors.onAccent },
-                        ]}
-                      >
-                        {p.name}
-                      </Text>
-                    </PressableScale>
-                  )
-                })}
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.switchTitle}>携带校园本地上下文</Text>
+                  <Text style={styles.switchSub}>附带课表、天气与已缓存余额，绝不附带密码与凭证。</Text>
+                </View>
+                <AnimatedSwitch value={config.includeCampusContext} onValueChange={(v) => void persistConfig({ ...config, includeCampusContext: v })} accessibilityLabel="携带校园本地上下文" />
               </View>
-              <Text style={styles.formHint}>
-                {AI_BYOK_PRESETS.find((p) => p.id === draftConfig.byokPreset)?.hint}
-              </Text>
-
-              <Text style={styles.fieldLabel}>API Base URL</Text>
-              <TextInput
-                value={draftConfig.byokBaseUrl}
-                onChangeText={(t) =>
-                  setDraftConfig((prev) => ({ ...prev, byokBaseUrl: t }))
-                }
-                placeholder="https://api.deepseek.com/v1"
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
-              <Text style={styles.fieldLabel}>API Key（仅加密存于本机 SecureStore）</Text>
-              <TextInput
-                value={draftByokKey}
-                onChangeText={setDraftByokKey}
-                placeholder="sk-..."
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-                style={styles.input}
-              />
-              <Text style={styles.fieldLabel}>模型名称（Model）</Text>
-              <TextInput
-                value={draftConfig.byokModel}
-                onChangeText={(t) =>
-                  setDraftConfig((prev) => ({ ...prev, byokModel: t }))
-                }
-                placeholder="deepseek-chat"
-                placeholderTextColor={colors.subtle}
-                autoCapitalize="none"
-                autoCorrect={false}
-                style={styles.input}
-              />
             </View>
-          )}
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.switchTitle}>携带校园本地上下文</Text>
-              <Text style={styles.switchSub}>
-                提问时自动附带今日/明日课表、常德学院天气与已缓存余额（绝不附带任何密码与凭证）
-              </Text>
-            </View>
-            <AnimatedSwitch
-              value={draftConfig.includeCampusContext}
-              onValueChange={(v) =>
-                setDraftConfig((prev) => ({ ...prev, includeCampusContext: v }))
-              }
-              accessibilityLabel="携带校园本地上下文"
-            />
-          </View>
-
-          <PressableScale
-            onPress={() => void handleSaveSettings()}
-            disabled={savingSettings}
-            style={[styles.saveBtn, savingSettings && { opacity: 0.65 }]}
-          >
-            <Text style={styles.saveBtnText}>
-              {savingSettings ? '保存中…' : '保存配置'}
-            </Text>
-          </PressableScale>
+          ) : (() => {
+            const editing = config.providers.find((p) => p.id === editingId)
+            const locked = editing?.kind === 'official'
+            return (
+              <View>
+                <PressableScale onPress={() => setSettingsView('list')} style={styles.backLink}><Text style={styles.addBtnText}>‹ 返回 Provider 列表</Text></PressableScale>
+                {locked ? <Text style={styles.formHint}>官方免费中转已内置，固定在列表第一位，无法删除或修改；免填 Key 即可直接使用。设为默认请在列表右侧操作。</Text> : null}
+                {!locked ? (
+                  <>
+                    <Text style={styles.fieldLabel}>快捷平台预设</Text>
+                    <View style={styles.presetWrap}>
+                      {AI_BYOK_PRESETS.map((preset) => {
+                        const active = draftPreset === preset.id
+                        return <PressableScale key={preset.id} onPress={() => applyPreset(preset.id)} style={[styles.presetChip, active && { backgroundColor: colors.indigo }]}><Text style={[styles.presetText, active && { color: colors.onAccent }]}>{preset.name}</Text></PressableScale>
+                      })}
+                    </View>
+                    <Text style={styles.formHint}>{AI_BYOK_PRESETS.find((p) => p.id === draftPreset)?.hint}</Text>
+                  </>
+                ) : null}
+                <Text style={styles.fieldLabel}>名称</Text>
+                <TextInput value={locked ? editing.name : draftName} editable={!locked} onChangeText={setDraftName} style={[styles.input, locked && styles.inputLocked]} />
+                <Text style={styles.fieldLabel}>{locked ? '中转 Base URL' : 'API Base URL'}</Text>
+                <TextInput value={locked ? editing.baseUrl : draftBaseUrl} editable={!locked} onChangeText={setDraftBaseUrl} placeholder="https://api.deepseek.com/v1" placeholderTextColor={colors.subtle} autoCapitalize="none" autoCorrect={false} style={[styles.input, locked && styles.inputLocked]} />
+                <View style={styles.switchRow}>
+                  <Text style={[styles.switchTitle, { flex: 1 }]}>自动追加 /v1</Text>
+                  <AnimatedSwitch value={locked ? editing.appendV1 : draftAppendV1} disabled={locked} onValueChange={setDraftAppendV1} accessibilityLabel="自动追加 /v1" />
+                </View>
+                <Text style={styles.fieldLabel}>API 模式</Text>
+                <View style={styles.presetWrap}>
+                  {(['chat', 'responses'] as AiApiMode[]).map((modeValue) => {
+                    const active = (locked ? editing.apiMode : draftApiMode) === modeValue
+                    return <PressableScale key={modeValue} disabled={locked} onPress={() => setDraftApiMode(modeValue)} style={[styles.presetChip, active && { backgroundColor: colors.indigo }]}><Text style={[styles.presetText, active && { color: colors.onAccent }]}>{modeValue === 'chat' ? 'Chat API' : 'Responses API'}</Text></PressableScale>
+                  })}
+                </View>
+                <Text style={styles.fieldLabel}>{locked ? '中转令牌' : 'API Key（仅加密存于本机）'}</Text>
+                <TextInput value={locked ? '免填，无需令牌' : draftKey} editable={!locked} onChangeText={setDraftKey} placeholder={editing && secrets[editing.id] ? '已配置，留空保留' : 'sk-...'} placeholderTextColor={colors.subtle} autoCapitalize="none" autoCorrect={false} secureTextEntry={!locked} style={[styles.input, locked && styles.inputLocked]} />
+                {!locked ? (
+                  <>
+                    <Text style={styles.formHint}>保存后将自动获取可用模型并设为默认 Provider，模型在主界面选择。</Text>
+                    <PressableScale onPress={() => void handleSaveProvider()} disabled={savingSettings} style={[styles.saveBtn, savingSettings && { opacity: 0.65 }]}><Text style={styles.saveBtnText}>{savingSettings ? '保存中…' : '保存配置'}</Text></PressableScale>
+                    {editing ? <PressableScale onPress={() => deleteProvider(editing)} style={styles.deleteBtn}><Text style={styles.deleteBtnText}>删除 Provider</Text></PressableScale> : null}
+                  </>
+                ) : null}
+              </View>
+            )
+          })()}
         </ScrollView>
       </Sheet>
     </View>
@@ -890,10 +881,7 @@ export default function AiAssistantScreen() {
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    root: {
-      flex: 1,
-      backgroundColor: colors.background,
-    },
+    root: { flex: 1, backgroundColor: 'transparent' },
     topBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1045,8 +1033,8 @@ function createStyles(colors: ThemeColors) {
     },
     userBubble: {
       maxWidth: '82%',
-      borderRadius: 20,
-      borderBottomRightRadius: 6,
+      borderRadius: 28,
+      borderBottomRightRadius: 8,
       backgroundColor: colors.indigo,
       paddingHorizontal: 14,
       paddingVertical: 10,
@@ -1079,8 +1067,8 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 4,
     },
     aiBubble: {
-      borderRadius: 20,
-      borderTopLeftRadius: 6,
+      borderRadius: 28,
+      borderTopLeftRadius: 8,
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.line,
@@ -1142,13 +1130,13 @@ function createStyles(colors: ThemeColors) {
     composerWrap: {
       paddingHorizontal: 14,
       paddingTop: 8,
-      backgroundColor: colors.background,
+      backgroundColor: 'transparent',
     },
     composerBox: {
       flexDirection: 'row',
       alignItems: 'flex-end',
       gap: 8,
-      borderRadius: 24,
+      borderRadius: 28,
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.line,
@@ -1194,9 +1182,9 @@ function createStyles(colors: ThemeColors) {
     historyRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      borderRadius: 16,
+      borderRadius: 28,
       backgroundColor: colors.surfaceAlt,
-      paddingHorizontal: 12,
+      paddingHorizontal: 14,
       paddingVertical: 10,
       gap: 8,
     },
@@ -1299,6 +1287,20 @@ function createStyles(colors: ThemeColors) {
       fontSize: 14,
       fontWeight: '700',
     },
+    providerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+    providerHeadTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+    addBtn: { paddingHorizontal: 10, paddingVertical: 6 },
+    addBtnText: { color: colors.indigo, fontSize: 13, fontWeight: '700' },
+    providerCard: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 28, backgroundColor: colors.surfaceAlt, padding: 14, gap: 12 },
+    providerMain: { flex: 1, minWidth: 0, gap: 3 },
+    providerName: { color: colors.text, fontSize: 14.5, fontWeight: '800' },
+    providerDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.line },
+    providerDefault: { width: 58, alignItems: 'center', justifyContent: 'center', gap: 4 },
+    providerRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 28, backgroundColor: colors.surfaceAlt, paddingHorizontal: 14, paddingVertical: 12, gap: 10 },
+    backLink: { alignSelf: 'flex-start', paddingVertical: 6, marginBottom: 8 },
+    inputLocked: { opacity: 0.55 },
+    deleteBtn: { height: 42, borderRadius: 999, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+    deleteBtnText: { color: colors.red, fontSize: 13.5, fontWeight: '700' },
   })
 }
 

@@ -20,8 +20,13 @@ export function AmbientBackground() {
       style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, overflow: 'hidden' }]}
     >
       <LinearGradient
-        colors={colors.canvas}
-        locations={[0, 0.55, 1]}
+        colors={[
+          /^#[0-9a-f]{6}$/i.test(colors.indigo) ? `${colors.indigo}${dark ? '59' : '38'}` : colors.canvas[0],
+          /^#[0-9a-f]{6}$/i.test(colors.indigo) ? `${colors.indigo}${dark ? '2E' : '1A'}` : colors.canvas[0],
+          colors.background,
+          colors.canvas[2],
+        ]}
+        locations={[0, 0.28, 0.62, 1]}
         style={StyleSheet.absoluteFill}
       />
 
