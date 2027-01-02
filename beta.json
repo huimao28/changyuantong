@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.3",
-  "name": "常院通 v1.3.0-beta.3",
-  "body": "### 更新内容\n- **常小桃大形象到顶部**：下指令后不再是底部小胶囊，改成顶部居中的大形象，下方状态牌写明正在干啥，和 Muse 的布局一样。\n- **动作跟正在做的事对应**：整理课表和校园信息时翻书、思考时冒泡泡、查资料时举放大镜左右扫、写代码时快速敲击点头、写回复时挥铅笔划动，弄好跳一下显示「弄好啦」。\n\n### 技术细节\n- `ChangXiaotaoStatus` 改为顶部居中绝对定位大形象（132dp 圆形形象 + 状态牌），由 AI 助手页按安全区传入顶部偏移，`pointerEvents=\"none\"` 不挡消息滚动与输入；去掉底部胶囊布局。\n- 动作参数按状态区分：浮动幅度、摇摆角度、左右扫描位移与道具（书/放大镜/代码/铅笔/对勾）动画分别对应准备、思考、查资料、写代码、写回复、完成六个阶段，状态判定沿用指令关键词与流式阶段。\n- 发布渠道：Beta `v1.3.0-beta.3`（versionCode 25），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.3",
-  "published_at": "2027-01-02T08:50:55Z",
+  "tag_name": "v1.3.0-beta.4",
+  "name": "常院通 v1.3.0-beta.4",
+  "body": "### 更新内容\n- **易校园热水原生接入**：生活页宿舍热水不再只是拉起易校园 App，现在可以在常院通里用手机号加短信验证码自己登录易校园，验证码只在你点「获取验证码」时发送。\n- **查余额、启停出水、看记录**：登录后填水机号即可查余额与预扣金额、开始/结束出水，并查看最近用水记录，点记录可自动填回水机号。充值或异常时仍可一键打开易校园 App。\n\n### 技术细节\n- 新增 `src/services/yixiaoyuan.ts`：按抓包实测链路实现登录前 token、一次性 securityToken、发码、验证码登录、getAuthToken、getCodeV2 换 code、getUser4Authorize 换 shiroJID 会话票；新生成的 ymId/deviceId/clientId 身份可走通登录，登录状态仅存本机 SecureStore。\n- 热水接口走 application.xiaofubao.com 的 ruixin form 接口（getUserInfo 查余额、waterControl 启停、getUserRecord 最近 3 条记录），Cookie shiroJID 显式维护，会话过期自动用登录 token 刷新，刷新失败提示重新登录。\n- 新增 `YixiaoyuanPanel` 并替换生活页原「打开易校园 App」卡片，水机号本地记住；无设备列表接口，水机号由用户填写或点用水记录带入。\n- 发布渠道：Beta `v1.3.0-beta.4`（versionCode 26），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.4",
+  "published_at": "2027-01-02T09:35:04Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.3.apk",
-      "size": 73797149,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.3/changyuantong-1.3.0-beta.3.apk",
-      "digest": "sha256:08f21eba03fd7519c4da6bd3608f48b99008267062d0f8a92022eae8f46c5289"
+      "name": "changyuantong-1.3.0-beta.4.apk",
+      "size": 73825821,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.4/changyuantong-1.3.0-beta.4.apk",
+      "digest": "sha256:1e4203282b3816a3dab4dce80af4028ca558a14f334e80dabb26b460b2bdcb49"
     }
   ]
 }
