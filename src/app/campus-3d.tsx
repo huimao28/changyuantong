@@ -13,10 +13,10 @@ import Campus3DScene, { type CamState } from '../components/campus3d/Campus3DSce
 import type { BuildingInfo } from '../components/campus3d/data'
 import { CAM_VIEWS, type CamViewId } from '../components/campus3d/labels'
 import { PressableScale } from '../components/PressableScale'
-import { PAPER_BODY_FONT, PAPER_SERIF_FONT } from '../theme/paper'
+import { useTheme } from '../state/ThemeProvider'
 
-// 视觉对齐空间版 chang-de-xue-yuan-3dmo-xing：毛玻璃卡（RN 无 backdrop
-// blur，用半透明底近似）、宋体标题、指北针、图例、信息面板、7 视角胶囊条。
+// 3D 场景对齐空间版；界面 Material 3 Expressive：28px 大圆角 tonal 卡、
+// filled/tonal 胶囊、filter chip 视角条，跟随全 app 主题色。
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const easeInOutQuad = (t: number) => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2)
@@ -24,6 +24,7 @@ const easeInOutQuad = (t: number) => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) **
 type Vec3 = [number, number, number]
 
 export default function Campus3DScreen() {
+  const { colors, mode } = useTheme()
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
   const aspect = width / Math.max(height, 1)
@@ -120,7 +121,7 @@ export default function Campus3DScreen() {
 
   return (
     <View style={styles.root}>
-      <StatusBar style="dark" />
+      <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <GestureDetector gesture={gesture}>
         <View style={styles.canvas}>
           <Campus3DScene
@@ -135,65 +136,65 @@ export default function Campus3DScreen() {
       </GestureDetector>
 
       {/* 左上标题卡 */}
-      <View style={[styles.titleCard, { top: insets.top + 10 }]}>
+      <View style={[styles.titleCard, { top: insets.top + 10, backgroundColor: colors.surface }]}>
         <View style={styles.titleRow}>
-          <PressableScale onPress={() => router.back()} style={styles.backBtn}>
-            <ChevronLeft size={20} color="#0e3a49" />
+          <PressableScale onPress={() => router.back()} style={[styles.backBtn, { backgroundColor: colors.surfaceAlt }]}>
+            <ChevronLeft size={20} color={colors.text} />
           </PressableScale>
-          <Text style={styles.title}>常德学院</Text>
+          <Text style={[styles.title, { color: colors.text }]}>常德学院</Text>
         </View>
-        <Text style={styles.motto}>常德常新 · 惟精惟一</Text>
-        <Text style={styles.source}>
+        <Text style={[styles.motto, { color: colors.accent }]}>常德常新 · 惟精惟一</Text>
+        <Text style={[styles.source, { color: colors.muted }]}>
           坐标按规划总平面图、官网航拍、高德卫星图与 OSM 校准
         </Text>
       </View>
 
       {/* 右上指北针 + 标签开关 */}
       <View style={[styles.topRight, { top: insets.top + 10 }]}>
-        <View style={styles.compass}>
+        <View style={[styles.compass, { backgroundColor: colors.surface }]}>
           <View style={[styles.needleWrap, { transform: [{ rotate: `${azimuth}deg` }] }]}>
             <View style={styles.needle} />
           </View>
-          <Text style={styles.compassNorth}>北</Text>
+          <Text style={[styles.compassNorth, { color: colors.text }]}>北</Text>
         </View>
         <PressableScale
           onPress={() => setLabelsVisible((v) => !v)}
-          style={[styles.labelToggle, labelsVisible && styles.labelToggleOn]}
+          style={[styles.labelToggle, { backgroundColor: labelsVisible ? colors.accent : colors.surface }]}
         >
-          <Text style={[styles.labelToggleText, labelsVisible && styles.labelToggleTextOn]}>
+          <Text style={[styles.labelToggleText, { color: labelsVisible ? colors.onAccent : colors.text }]}>
             标签
           </Text>
         </PressableScale>
       </View>
 
       {/* 图例 */}
-      <View style={[styles.legend, { top: insets.top + 132 }]} pointerEvents="none">
+      <View style={[styles.legend, { top: insets.top + 132, backgroundColor: colors.surface }]} pointerEvents="none">
         <View style={styles.legendRow}>
           <View style={[styles.legendSwatch, styles.legendSolid]} />
-          <Text style={styles.legendText}>卫星实景已建成</Text>
+          <Text style={[styles.legendText, { color: colors.muted }]}>卫星实景已建成</Text>
         </View>
         <View style={styles.legendRow}>
           <View style={[styles.legendSwatch, styles.legendPlanned]} />
-          <Text style={styles.legendText}>半透明虚线 = 规划 · 未建</Text>
+          <Text style={[styles.legendText, { color: colors.muted }]}>半透明虚线 = 规划 · 未建</Text>
         </View>
         <View style={styles.legendRow}>
           <View style={[styles.legendSwatch, styles.legendRoad]} />
-          <Text style={styles.legendText}>宽 = 市政主干道 · 窄浅 = 校内路步道</Text>
+          <Text style={[styles.legendText, { color: colors.muted }]}>宽 = 市政主干道 · 窄浅 = 校内路步道</Text>
         </View>
       </View>
 
       {/* 底部：信息面板 + 7 视角 */}
       <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 10) + 6 }]}>
-        <View style={styles.infoCard}>
-          <Text style={styles.infoName}>{selected?.name ?? '校园全景'}</Text>
+        <View style={[styles.infoCard, { backgroundColor: colors.surface }]}>
+          <Text style={[styles.infoName, { color: colors.text }]}>{selected?.name ?? '校园全景'}</Text>
           <View style={styles.metaRow}>
             {metaChips.map((m) => (
               <View key={m} style={styles.metaChip}>
-                <Text style={styles.metaText}>{m}</Text>
+                <Text style={[styles.metaText, { color: colors.accent }]}>{m}</Text>
               </View>
             ))}
           </View>
-          <Text style={styles.infoDesc} numberOfLines={3}>
+          <Text style={[styles.infoDesc, { color: colors.muted }]} numberOfLines={3}>
             {selected?.desc
               ?? '拖动旋转、双指缩放，点建筑或地物看说明。图书馆与善德湖正对北区南门，人文艺术学院与教育学院同在精进楼。'}
           </Text>
@@ -207,9 +208,9 @@ export default function Campus3DScreen() {
             <PressableScale
               key={v.id}
               onPress={() => goView(v.id)}
-              style={[styles.chip, viewId === v.id && styles.chipActive]}
+              style={[styles.chip, { backgroundColor: viewId === v.id ? colors.accent : colors.surface }]}
             >
-              <Text style={[styles.chipText, viewId === v.id && styles.chipTextActive]}>
+              <Text style={[styles.chipText, { color: viewId === v.id ? colors.onAccent : colors.text }]}>
                 {v.label}
               </Text>
             </PressableScale>
@@ -220,58 +221,42 @@ export default function Campus3DScreen() {
   )
 }
 
-const glass = {
-  backgroundColor: 'rgba(252,253,251,0.88)',
-  borderWidth: 1,
-  borderColor: 'rgba(18,64,80,0.14)',
-  borderRadius: 16,
-  shadowColor: '#0e3a49',
-  shadowOpacity: 0.16,
-  shadowRadius: 14,
+const card = {
+  borderRadius: 28,
+  shadowColor: '#000000',
+  shadowOpacity: 0.14,
+  shadowRadius: 16,
   shadowOffset: { width: 0, height: 6 },
-  elevation: 6,
+  elevation: 5,
 } as const
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#bfd9e8' },
   canvas: { flex: 1 },
   titleCard: {
-    ...glass,
+    ...card,
     position: 'absolute',
     left: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     maxWidth: 300,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   backBtn: {
-    width: 34, height: 34, borderRadius: 17,
-    backgroundColor: 'rgba(255,255,255,0.75)',
-    borderWidth: 1, borderColor: 'rgba(18,64,80,0.14)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  title: {
-    fontSize: 26, fontWeight: '700', letterSpacing: 3.6,
-    color: '#0e3a49', fontFamily: PAPER_SERIF_FONT,
-  },
-  motto: {
-    marginTop: 4, fontSize: 13, letterSpacing: 4.4,
-    color: '#b8862b', fontFamily: PAPER_BODY_FONT,
-  },
-  source: {
-    marginTop: 5, fontSize: 12, lineHeight: 16,
-    color: '#5b7480', fontFamily: PAPER_BODY_FONT,
-  },
-  topRight: {
-    position: 'absolute', right: 14, alignItems: 'center', gap: 10,
-  },
-  compass: {
-    ...glass,
     width: 40, height: 40, borderRadius: 20,
     alignItems: 'center', justifyContent: 'center',
   },
+  title: { fontSize: 24, fontWeight: '700', letterSpacing: 1.2 },
+  motto: { marginTop: 4, fontSize: 13, fontWeight: '600', letterSpacing: 3 },
+  source: { marginTop: 5, fontSize: 12, lineHeight: 16 },
+  topRight: { position: 'absolute', right: 14, alignItems: 'center', gap: 10 },
+  compass: {
+    ...card,
+    width: 44, height: 44, borderRadius: 22,
+    alignItems: 'center', justifyContent: 'center',
+  },
   needleWrap: {
-    position: 'absolute', width: 40, height: 40,
+    position: 'absolute', width: 44, height: 44,
     alignItems: 'center', justifyContent: 'flex-start',
   },
   needle: {
@@ -280,59 +265,43 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent', borderRightColor: 'transparent',
     borderBottomColor: '#c0392b',
   },
-  compassNorth: { fontSize: 10, fontWeight: '700', color: '#0e3a49', marginTop: 12 },
+  compassNorth: { fontSize: 10, fontWeight: '700', marginTop: 14 },
   labelToggle: {
-    paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999,
-    backgroundColor: 'rgba(252,253,251,0.88)',
-    borderWidth: 1, borderColor: 'rgba(18,64,80,0.14)',
+    paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, elevation: 3,
   },
-  labelToggleOn: { backgroundColor: '#0e4a5c', borderColor: '#0e4a5c' },
-  labelToggleText: { fontSize: 13, fontWeight: '600', color: '#12303c', fontFamily: PAPER_BODY_FONT },
-  labelToggleTextOn: { color: '#ffffff' },
+  labelToggleText: { fontSize: 13, fontWeight: '700' },
   legend: {
-    ...glass,
+    ...card,
     position: 'absolute', left: 14,
-    paddingHorizontal: 12, paddingVertical: 9, gap: 5,
+    paddingHorizontal: 14, paddingVertical: 11, gap: 6,
   },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  legendSwatch: { width: 16, height: 11, borderRadius: 3 },
+  legendSwatch: { width: 16, height: 11, borderRadius: 4 },
   legendSolid: { backgroundColor: '#a63a2c' },
   legendPlanned: {
     backgroundColor: 'rgba(143,192,216,0.35)',
     borderWidth: 1, borderStyle: 'dashed', borderColor: '#3f7592',
   },
   legendRoad: { backgroundColor: '#454b4e', height: 6 },
-  legendText: { fontSize: 11.5, color: '#3c5561', fontFamily: PAPER_BODY_FONT },
+  legendText: { fontSize: 11.5 },
   bottom: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
     paddingHorizontal: 14, gap: 10,
   },
   infoCard: {
-    ...glass,
+    ...card,
     alignSelf: 'flex-start',
     maxWidth: 460, width: '100%',
-    paddingHorizontal: 16, paddingVertical: 13, gap: 7,
+    paddingHorizontal: 18, paddingVertical: 15, gap: 8,
   },
-  infoName: {
-    fontSize: 19, fontWeight: '700', color: '#0e3a49', fontFamily: PAPER_SERIF_FONT,
-  },
+  infoName: { fontSize: 20, fontWeight: '700' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  metaChip: {
-    paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999,
-    backgroundColor: 'rgba(14,74,92,0.1)',
-    borderWidth: 1, borderColor: 'rgba(18,64,80,0.12)',
-  },
-  metaText: { fontSize: 11.5, fontWeight: '600', color: '#0e4a5c', fontFamily: PAPER_BODY_FONT },
-  infoDesc: {
-    fontSize: 13.5, lineHeight: 22.5, color: '#3c5561', fontFamily: PAPER_BODY_FONT,
-  },
+  metaChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  metaText: { fontSize: 11.5, fontWeight: '700' },
+  infoDesc: { fontSize: 13.5, lineHeight: 22 },
   chips: { flexDirection: 'row', gap: 8, paddingRight: 4 },
   chip: {
-    paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999,
-    backgroundColor: 'rgba(252,253,251,0.88)',
-    borderWidth: 1, borderColor: 'rgba(18,64,80,0.14)',
+    paddingHorizontal: 18, paddingVertical: 11, borderRadius: 999, elevation: 3,
   },
-  chipActive: { backgroundColor: '#0e4a5c', borderColor: '#0e4a5c' },
-  chipText: { fontSize: 13.5, fontWeight: '600', color: '#12303c', fontFamily: PAPER_BODY_FONT },
-  chipTextActive: { color: '#ffffff' },
+  chipText: { fontSize: 13.5, fontWeight: '700' },
 })

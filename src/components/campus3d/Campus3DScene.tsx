@@ -1027,8 +1027,6 @@ function buildScene(): Built {
   return { scene, pickables, bounds, highlight }
 }
 
-type LabelScreen = { id: string; text: string; major: boolean; x: number; y: number }
-
 export default function Campus3DScene({
   camRef, autoRotateRef, selected, labelsVisible, onSelect, onAzimuth,
 }: {
@@ -1051,7 +1049,9 @@ export default function Campus3DScene({
   const sizeRef = useRef({ width: 1, height: 1 })
   const touchRef = useRef<{ x: number; y: number; t: number } | null>(null)
   const rafRef = useRef(0)
-  const [labelScreens, setLabelScreens] = useState<LabelScreen[]>([])
+  const labelRefs = useRef(new Map<string, { setNativeProps: (props: object) => void }>())
+  const [shortLabels, setShortLabels] = useState(false)
+  const shortRef = useRef(false)
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), [])
 
@@ -1086,13 +1086,11 @@ export default function Campus3DScene({
     cameraRef.current = camera
 
     const v = new THREE.Vector3()
-    let frame = 0
     let lastAzimuthSent = 0
     let lastSelected: string | null = null
 
     const render = () => {
       rafRef.current = requestAnimationFrame(render)
-      frame++
       const c = camRef.current
       if (autoRotateRef.current) {
         // OrbitControls autoRotateSpeed 0.35 等效角速度，触摸即停（页面侧关）
@@ -1138,32 +1136,38 @@ export default function Campus3DScene({
         onAzimuthRef.current(deg)
       }
 
-      // 标签投影（隔帧更新，避免 60fps setState）
-      if (frame % 2 === 0) {
-        if (!labelsVisibleRef.current) {
-          setLabelScreens((prev) => (prev.length ? [] : prev))
-        } else {
-          const { width, height } = sizeRef.current
-          const dist = camera.position.distanceTo(
-            v.set(c.target[0], c.target[1], c.target[2]),
-          )
-          const out: LabelScreen[] = []
-          for (const l of LABELS) {
-            if (dist > 1050 && !l.major) continue
+      // 标签投影：每帧直接写原生视图 transform，不走 setState 重渲染，
+      // 旋转/缩放时与建筑投影同帧跟随（beta13 隔帧 setState 明显不跟手）
+      {
+        const { width, height } = sizeRef.current
+        const dist = camera.position.distanceTo(
+          v.set(c.target[0], c.target[1], c.target[2]),
+        )
+        const short = dist > 900
+        if (short !== shortRef.current) {
+          shortRef.current = short
+          setShortLabels(short)
+        }
+        for (const l of LABELS) {
+          const node = labelRefs.current.get(l.id)
+          if (!node) continue
+          let visible = labelsVisibleRef.current && !(dist > 1050 && !l.major)
+          let sx = 0
+          let sy = 0
+          if (visible) {
             v.set(l.x, l.y, l.z).project(camera)
-            if (v.z > 1 || v.z < -1) continue
-            const sx = ((v.x + 1) / 2) * width
-            const sy = ((1 - v.y) / 2) * height
-            if (sx < -90 || sx > width + 90 || sy < -40 || sy > height + 40) continue
-            out.push({
-              id: l.id,
-              text: dist > 900 && l.short ? l.short : l.text,
-              major: !!l.major,
-              x: sx,
-              y: sy,
-            })
+            sx = ((v.x + 1) / 2) * width
+            sy = ((1 - v.y) / 2) * height
+            if (v.z > 1 || v.z < -1 || sx < -90 || sx > width + 90 || sy < -40 || sy > height + 40) {
+              visible = false
+            }
           }
-          setLabelScreens(out)
+          node.setNativeProps({
+            style: {
+              opacity: visible ? 1 : 0,
+              transform: [{ translateX: sx - 60 }, { translateY: sy - 30 }],
+            },
+          })
         }
       }
     }
@@ -1206,12 +1210,16 @@ export default function Campus3DScene({
     >
       <GLView style={styles.gl} onContextCreate={onContextCreate} />
       <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        {labelScreens.map((l, i) => {
+        {LABELS.map((l) => {
           const isSel = selected === l.id
           return (
             <View
-              key={`${l.id}-${i}`}
-              style={[styles.labelWrap, { left: l.x, top: l.y }]}
+              key={l.id}
+              ref={(node) => {
+                if (node) labelRefs.current.set(l.id, node)
+                else labelRefs.current.delete(l.id)
+              }}
+              style={[styles.labelWrap, { opacity: 0 }]}
             >
               <View
                 style={[
@@ -1228,7 +1236,7 @@ export default function Campus3DScene({
                   ]}
                   numberOfLines={1}
                 >
-                  {l.text}
+                  {shortLabels && l.short ? l.short : l.text}
                 </Text>
               </View>
               <View style={[styles.labelStem, isSel && styles.labelStemSelected]} />
@@ -1245,7 +1253,8 @@ const styles = StyleSheet.create({
   gl: { flex: 1 },
   labelWrap: {
     position: 'absolute',
-    transform: [{ translateX: -60 }, { translateY: -30 }],
+    left: 0,
+    top: 0,
     width: 120,
     alignItems: 'center',
   },
