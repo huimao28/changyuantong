@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.2.0-beta.4",
-  "name": "常院通 v1.2.0-beta.4",
-  "body": "### 更新内容\n- **全新常德学院天气详情页（参考 Breezy Weather 风格）**：\n  - 点击首页右上角天气胶囊即可进入独立天气详情页，固定定位常德学院坐标，无需手机定位权限；\n  - **动态天气实况头图**：随当前晴/阴/雨/雪/昼夜自动切换动态天空场景，展示大字号实时温度、高低温、体感温度与实时 AQI 胶囊，支持下拉刷新；\n  - **24 小时逐时预报**：带平滑温度曲线与节点温度标注，一眼看清降水概率与风力变化；\n  - **7 日预报**：配有蓝→黄→橙彩色温差范围条，点击任意一天可展开湿度、风向风力、降水量、日出日落与紫外线详情；\n  - **空气质量与日出日落**：新增实时 AQI 指数、五段色谱条与 PM2.5 / PM10 / O₃ / NO₂ / SO₂ / CO 六项污染物展示，以及 SVG 太阳轨迹弧线与日照时长；\n  - **气象详情与校园出行建议**：双列展示体感温度、相对湿度与露点、风速风向、紫外线等级、降水概率与气压/云量，并附常德学院实时穿衣、带伞与防晒建议。\n\n### 技术细节\n- **天气详情页实现（`src/app/weather.tsx`、`src/app/(tabs)/today.tsx`）**：\n  - 复用 `WeatherScene` 动态背景与 `WeatherIcon`，使用 `react-native-svg` 绘制 24 小时三次贝塞尔温度曲线与日出日落正弦太阳弧，使用 `expo-linear-gradient` 绘制 7 日温差范围条与 AQI 五段色谱条；\n  - 首页 `today.tsx` 右上角天气胶囊改用 `PressableScale` 跳转 `/weather`（加载期亦展示占位胶囊可直达）。\n- **气象数据扩展（`src/types.ts`、`src/services/weather.ts`、`src/services/qweather.ts`）**：\n  - 扩展 `CurrentWeather` 与 `WeatherDay` 可选字段（`feels`、`windDir`、`windSpeed`、`pressure`、`visibility`、`uvIndex`、`cloudCover`、`dewPoint`、`sunrise`、`sunset`），同步适配 Open-Meteo 与和风天气 v7；\n  - 新增 `fetchAirQuality()` 接入免 Key 的 Open-Meteo Air Quality 接口，所有天气与空气质量请求统一固定使用 `SCHOOL_LOCATION`（`29.0642, 111.7185`）。\n- **发布渠道**：本版本为 Beta Pre-release（`versionCode: 21`），仅更新 `beta.json`，`official.json` 保持 `v1.1.2` 不变，官网与夸克均不改动。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.2.0-beta.4",
-  "published_at": "2027-01-01T02:15:14Z",
+  "tag_name": "v1.3.0-beta.1",
+  "name": "常院通 v1.3.0-beta.1",
+  "body": "### 更新内容\n- **常小桃 AI 接口配置换新**：和微信通知进化同一套——Provider 列表左边点进设置、右边设默认，模型直接在常小桃主界面顶部点胶囊切换。\n- **官方免费中转固定第一位**：免 Key 直接用，无法删除或修改；新增 Provider 只填自备 Key，支持 DeepSeek、硅基流动、智谱、豆包、OpenAI 等快捷预设，保存后自动获取可用模型。\n- **新增自动追加 /v1 与 Chat / Responses API 选择**，编辑已有 Provider 也是同一套预设表单。\n- **界面同步**：品牌渐变画布贯穿透明顶栏，卡片统一 28px 大圆角。\n- 旧版已填的自备 Key / 自建中转会自动迁移成普通 Provider，不用重填。\n\n### 技术细节\n- Provider 数据模型升级为列表（`cyt.ai.config.v2` / SecureStore `cyt.ai.secrets.v2`），旧 v1 配置与密钥自动迁移；官方 Provider 在 store 层每次加载强制还原 canonical 值（置顶、只读、免令牌、Chat API、自动追加 /v1），删除与保存均拦截。\n- 保存 BYOK Provider 时请求 `GET /models` 自动拉取模型列表，失败时回退预设默认模型并提示；主界面模型胶囊按当前默认 Provider 的模型列表切换。\n- 流式对话新增 Responses API 模式（`/responses` + `response.output_text.delta` 解析），Chat API 保持原 SSE 解析。\n- `AmbientBackground` 改为品牌色 4 段垂直渐变（顶部主色 → 背景 → 底部微深），顶栏透明悬浮，AI 页根容器与输入栏改透明避免断层；消息气泡、输入框、Provider 卡统一 28px 圆角。\n- 发布渠道：Beta `v1.3.0-beta.1`（versionCode 23），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.1",
+  "published_at": "2027-01-02T07:31:59Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.2.0-beta.4.apk",
-      "size": 73559469,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.2.0-beta.4/changyuantong-1.2.0-beta.4.apk",
-      "digest": "sha256:6be7861d9a23b377a970fe68e72c198171960d6da035c8d6f28f6b4e0001d37c"
+      "name": "changyuantong-1.3.0-beta.1.apk",
+      "size": 73788957,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.1/changyuantong-1.3.0-beta.1.apk",
+      "digest": "sha256:60acc243046618297aadbc1f1e6c6c98aac18c36ebe1d3664c50175bfcdb5eea"
     }
   ]
 }
