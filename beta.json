@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.12",
-  "name": "常院通 v1.3.0-beta.12",
-  "body": "### 更新内容\n- **修易校园登录「换会话：容器不存在」**：换会话那步参数写错了，服务端找不到应用。现在按易校园原 App 的方式请求，登录应能走完到查余额、启停出水。\n- **修校园 3D 闪退**：这次从崩溃日志坐实了原因并对症修复，打开 3D 不应再闪退。\n\n### 技术细节\n- 热水：getCodeV2 参数名应为 `appid` 不是 `ymAppId`，且必须带易校园 WebView UA（ZJYXYwebviewbroswer…/deviceId）与 `X-Requested-With: cn.com.yunma.school.app`，否则报「容器不存在」。假 unionid 探针实测：ymAppId/无 UA -> 容器不存在；appid + UA -> 用户不存在（容器已找到）。去掉多余的 schoolCode/ymAuthToken 参数（getAuthToken 步骤保留作校验）。\n- 3D：崩溃日志 `IllegalStateException: Didn't find a correct constructor for class h22` at `SimpleViewManagerWrapper.createViewInstance`，即 expo-gl 的 GLView。expo-gl 58 未自带 R8 keep 规则，release 混淆后反射找不到 GLView 构造器（上游 59 已补规则，58 无此修复）。经 expo-build-properties extraProguardRules 补 keep：GLView 构造器与被 JNI 按名调用的 GLContext.flush()。\n- 发布渠道：Beta `v1.3.0-beta.12`（versionCode 34），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.12",
-  "published_at": "2027-01-02T13:57:36Z",
+  "tag_name": "v1.3.0-beta.13",
+  "name": "常院通 v1.3.0-beta.13",
+  "body": "### 更新内容\n- **校园 3D 按空间版逐项对齐**：不再是纯色方块。建筑有了窗格立面（精工/精粹/精进/精一/精慧/精建带红色竖带，图书馆红砖 + 玻璃幕墙 + 挑檐采光顶，会堂椭圆体量 + 深色穹顶，体育馆外挑屋面），石材基座、檐口、屋顶设备间、玻璃门雨棚台阶齐全；规划/未建改半透明蓝 + 虚线棱边。\n- **路网与地面细节**：市政路中央绿化分隔带（校门断开）、车道虚线、校门斑马线、路缘衬底、拐点衔接盘、停车带车位线；善德湖环湖步道成环、湖东小岛、南岸平台；院士山等高线、登山步道、山顶观景台；南田径场跑道分道线、足球场白线、看台，球场白线，东北篮球场分类箱。\n- **树与周边**：近千棵实例化树（行道树、高泗路两侧、丹溪绿化带、湖岸、院士山约 300 棵、南区空地约 160 棵、广场树池），东/南远景 46 栋灰蓝城市方块。\n- **标签与界面**：全套地名标签（主要标签深青底、普通白底，远距离只显主要标签并换短名，右上可开关），左上宋体标题卡、右上指北针随方位转、三行图例、左下信息面板（meta 胶囊），底部 7 个视角（全景/北校区/南校区/精进楼/图书馆/善德湖/田径场）平滑补间切换，点建筑金棕包围盒高亮，缓慢自动旋转、触摸即停。\n\n### 技术细节\n- 渲染：expo-gl + three 直接渲染（不变）；ACESFilmic 曝光 1.12、SRGB、背景 #bfd9e8、雾 #c7dde9（2400–4200）、PCFSoft 阴影 2048、半球光 + 暖阳 + 冷补光按空间版参数。drawingBuffer 为设备像素，pixelRatio 等效物理分辨率；antialias 在 expo-gl 允许范围内开启。\n- 贴图：RN 无 Canvas，立面/红砖/广场铺装/球场白线全部用 three DataTexture 逐像素程序化生成（512²、每 repeat 8 窗、窗宽 44 间距 62 左距 14、窗高层高 60%、渐变窗 + 高光 + 竖框、层间线与竖缝；红竖带、红砖错缝同规格）。校门横梁「常 德 学 院」深青宋体字为离线栅格化的 RGBA 像素数据（base64 内嵌），运行时解码为 DataTexture。\n- 相机：fov 45、near 10、far 6000；7 视角机位/注视点与空间版一致，竖屏按宽高比缩放距离（<0.8 ×1.55、<1.2 ×1.25），切换约 46 帧 easeInOutQuad 补间；自动旋转角速度等效 OrbitControls autoRotateSpeed 0.35，触摸即停。\n- 标签：RN 绝对定位胶囊层，隔帧投影更新；锚点楼高 +9（图书馆 47、院士山 32、善德湖 16 等），距离 >1050 只显主要标签、>900 长标签换短名。毛玻璃卡 RN 无 backdrop blur，用半透明底近似。\n- 坐标/尺寸/路网数据（data.ts）未改；易校园热水代码未动；expo-gl GLView 的 R8 keep 规则保留。\n- 发布渠道：Beta `v1.3.0-beta.13`（versionCode 35），GitHub Pre-release，更新清单 beta 通道；官网/夸克不同步。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.13",
+  "published_at": "2027-01-02T14:48:54Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.12.apk",
-      "size": 76181169,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.12/changyuantong-1.3.0-beta.12.apk",
-      "digest": "sha256:9282a7c906c7f7e9bcfd9d2e1865220b3fea51811cb9117439266802d11ca5ed"
+      "name": "changyuantong-1.3.0-beta.13.apk",
+      "size": 76398257,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.13/changyuantong-1.3.0-beta.13.apk",
+      "digest": "sha256:0c80eb1cb5acbfd0a2064fe79002cffa551290515e68fd61f046a872eca22df9"
     }
   ]
 }
