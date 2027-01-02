@@ -23,6 +23,7 @@ const APP_VERSION = '740'
 const APP_ALL_VERSION = '7.9.7'
 const YM_APP_ID = '1810181825222034'
 const SESSION_KEY = 'cyt.yixiaoyuan.session.v1'
+const IDENTITY_KEY = 'cyt.yixiaoyuan.identity.v1'
 
 export interface YixiaoyuanIdentity {
   ymId: string
@@ -85,16 +86,48 @@ function randomHex(length: number): string {
 function randomClientId(): string {
   const chars = '0123456789abcdefghijklmnopqrstuvwxyz'
   let out = ''
-  while (out.length < 16) out += chars[Math.floor(Math.random() * chars.length)]
+  while (out.length < 15) out += chars[Math.floor(Math.random() * chars.length)]
   return out
 }
 
 export function createYixiaoyuanIdentity(): YixiaoyuanIdentity {
   return {
-    ymId: randomDigits(19),
+    // ymId 是账号 id，首次登录成功后从 data.id 学到并持久化；未知时为空。
+    ymId: '',
     deviceId: `ym-${randomHex(32)}`,
     clientId: randomClientId(),
   }
+}
+
+async function loadYixiaoyuanIdentity(): Promise<YixiaoyuanIdentity> {
+  try {
+    const raw = await SecureStore.getItemAsync(IDENTITY_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<YixiaoyuanIdentity>
+      if (parsed.deviceId && parsed.clientId) {
+        return {
+          ymId: String(parsed.ymId ?? ''),
+          deviceId: String(parsed.deviceId),
+          clientId: String(parsed.clientId),
+        }
+      }
+    }
+  } catch {
+    // 读不到就新建并覆盖。
+  }
+  const identity = createYixiaoyuanIdentity()
+  await SecureStore.setItemAsync(IDENTITY_KEY, JSON.stringify(identity)).catch(
+    () => undefined,
+  )
+  return identity
+}
+
+async function saveYixiaoyuanIdentity(
+  identity: YixiaoyuanIdentity,
+): Promise<void> {
+  await SecureStore.setItemAsync(IDENTITY_KEY, JSON.stringify(identity)).catch(
+    () => undefined,
+  )
 }
 
 interface Envelope {
@@ -104,8 +137,6 @@ interface Envelope {
   data?: unknown
   rows?: unknown
   total?: number | string
-  /** 原始响应文本：19 位账号 id 超过 JS 安全整数，必须从原文按字符串提取。 */
-  rawText?: string
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -127,31 +158,10 @@ function pickStr(obj: Record<string, unknown>, keys: string[], fallback = ''): s
 async function readEnvelope(res: Awaited<ReturnType<typeof expoFetch>>): Promise<Envelope> {
   const text = await res.text()
   try {
-    const env = JSON.parse(text) as Envelope
-    env.rawText = text
-    return env
+    return JSON.parse(text) as Envelope
   } catch {
     throw new Error(`易校园接口返回异常（HTTP ${res.status}）`)
   }
-}
-
-/**
- * 从原始 JSON 文本里按字符串精确提取长数字 id。
- * ymId 是 19 位账号 id，JSON.parse 成 number 会丢精度（超过 2^53），
- * 拿丢精度的值去换授权会被服务端判「鉴权失败」。
- */
-function extractLongId(rawText: string | undefined, keys: string[]): string {
-  if (!rawText) return ''
-  // 优先在 data 对象里找，避免误取外层同名字段。
-  const dataStart = rawText.search(/"data"\s*:\s*\{/)
-  const scopes = dataStart >= 0 ? [rawText.slice(dataStart), rawText] : [rawText]
-  for (const scope of scopes) {
-    for (const key of keys) {
-      const match = scope.match(new RegExp(`"${key}"\\s*:\\s*"?(\\d{10,})"?`))
-      if (match) return match[1]
-    }
-  }
-  return ''
 }
 
 function assertOk(env: Envelope, fallback: string, step = ''): void {
@@ -267,7 +277,8 @@ export async function sendYixiaoyuanLoginCode(
   if (!/^1\d{10}$/.test(phone)) {
     throw new Error('请输入 11 位手机号。')
   }
-  const identity = createYixiaoyuanIdentity()
+  const identity = await loadYixiaoyuanIdentity()
+  const sendYmId = identity.ymId || randomDigits(19)
 
   const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
   assertOk(tokenEnv, '获取易校园令牌失败，请稍后重试。')
@@ -278,7 +289,7 @@ export async function sendYixiaoyuanLoginCode(
     appVersion: APP_VERSION,
     sceneCode: 'app_user_login',
     nt: Date.now(),
-    ymId: identity.ymId,
+    ymId: sendYmId,
     deviceId: identity.deviceId,
     platform: PLATFORM,
     schoolCode: SCHOOL_CODE,
@@ -293,7 +304,7 @@ export async function sendYixiaoyuanLoginCode(
     appVersion: APP_VERSION,
     mobilePhone: phone,
     nt: Date.now(),
-    ymId: identity.ymId,
+    ymId: sendYmId,
     sendCount: 0,
     deviceId: identity.deviceId,
     platform: PLATFORM,
@@ -308,47 +319,21 @@ export async function sendYixiaoyuanLoginCode(
 async function exchangeShiroSession(
   identity: YixiaoyuanIdentity,
   token: string,
-  ymIdCandidates: string[] = [],
 ): Promise<{ shiroJID: string; userName: string; schoolName: string; ymId: string }> {
-  // ymId 候选依次重试：精确提取的账号 id 优先，鉴权失败再换下一个。
-  const candidates = [...new Set([identity.ymId, ...ymIdCandidates].filter(Boolean))]
-  if (candidates.length === 0) candidates.push('')
-  let ymAuthToken = ''
-  let ymId = candidates[0]
-  let lastError: Error | null = null
-  for (const candidate of candidates) {
-    const authEnv = await postJson(`${COMPUS}/compus/user/getAuthToken`, {
-      appVersion: APP_VERSION,
-      appAllVersion: APP_ALL_VERSION,
-      nt: Date.now(),
-      ymId: candidate,
-      linkUserId: candidate,
-      deviceId: identity.deviceId,
-      clientId: identity.clientId,
-      platform: PLATFORM,
-      schoolCode: SCHOOL_CODE,
-      token,
-    })
-    try {
-      assertOk(authEnv, '换取易校园授权失败，请重新登录。', '换授权')
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error('换取易校园授权失败。')
-      if (!/鉴权失败/.test(lastError.message)) throw lastError
-      continue
-    }
-    ymAuthToken =
-      typeof authEnv.data === 'string'
-        ? authEnv.data.trim()
-        : pickStr(asRecord(authEnv.data), ['ymAuthToken', 'authToken', 'token'])
-    if (ymAuthToken) {
-      ymId = candidate
-      break
-    }
-    lastError = new Error('换授权：未返回授权令牌，请重新登录。')
-  }
-  if (!ymAuthToken) {
-    throw lastError ?? new Error('换取易校园授权失败，请重新登录。')
-  }
+  // 抓包原文只有这 6 个字段、这个顺序，不要加 schoolCode/clientId/linkUserId。
+  const authEnv = await postJson(`${COMPUS}/compus/user/getAuthToken`, {
+    appVersion: APP_VERSION,
+    nt: Date.now(),
+    ymId: identity.ymId,
+    deviceId: identity.deviceId,
+    platform: PLATFORM,
+    token,
+  })
+  assertOk(authEnv, '换取易校园授权失败，请重新登录。', '换授权')
+  const ymAuthToken =
+    typeof authEnv.data === 'string' ? authEnv.data.trim() : ''
+  if (!ymAuthToken) throw new Error('换授权：未返回授权令牌，请重新登录。')
+  const ymId = identity.ymId
 
   const callbackUrl =
     `${APPLICATION}/#/water/ruixin/orderList?unionid=${ymId}` +
@@ -371,7 +356,6 @@ async function exchangeShiroSession(
       raw.match(/[?&#]code=([0-9a-fA-F]{16,})/)?.[1] ??
       raw.match(/"code"\s*:\s*"([0-9a-fA-F]{16,})"/)?.[1] ??
       ''
-    // 先手动跟重定向，直接读 302 的 Location 拿 code，避免跟到 SPA 后丢 code。
     try {
       const manual = await expoFetch(url, {
         method: 'GET',
@@ -429,6 +413,47 @@ async function exchangeShiroSession(
   }
 }
 
+interface LoginResult {
+  data: Record<string, unknown>
+  token: string
+  ymId: string
+}
+
+async function loginOnce(
+  pending: YixiaoyuanPendingLogin,
+  verificationCode: string,
+  ymId: string,
+  token: string,
+): Promise<LoginResult> {
+  // 字段与顺序照抓包原文（18 字段，只有 nt 是数字）。
+  const env = await postJson(`${COMPUS}/login/doLoginByVerificationCode`, {
+    appVersion: APP_VERSION,
+    clientId: pending.clientId,
+    appAllVersion: APP_ALL_VERSION,
+    appPlatform: 'Android',
+    nt: Date.now(),
+    mobileType: 'V2203A',
+    deviceId: pending.deviceId,
+    platform: PLATFORM,
+    verificationCode,
+    token,
+    mobilePhone: pending.phone,
+    osVersion: '15',
+    ymId,
+    osType: 'Android',
+    linkUserId: ymId,
+    brand: 'vivo',
+    invitationCode: '',
+    schoolCode: SCHOOL_CODE,
+  })
+  assertOk(env, '易校园登录失败，请核对验证码后重试。', '登录')
+  const data = asRecord(env.data)
+  const nextToken = pickStr(data, ['token'])
+  if (!nextToken) throw new Error('易校园登录失败，未返回登录令牌。')
+  // data.id 是 19 位数字字符串（抓包确认），不是数字，无精度问题。
+  return { data, token: nextToken, ymId: pickStr(data, ['id'], ymId) }
+}
+
 export async function loginYixiaoyuanWithCode(
   pending: YixiaoyuanPendingLogin,
   rawCode: string,
@@ -436,99 +461,77 @@ export async function loginYixiaoyuanWithCode(
   const verificationCode = rawCode.replace(/\D/g, '')
   if (!verificationCode) throw new Error('请输入短信验证码。')
 
-  // ymId 是账号 id（登录响应 data.id），不是可随机生成的设备标识：
-  // 发码时随机 ymId 能过，但登录带随机 ymId 会被服务端判「鉴权失败」。
-  // 新设备登录先传空 ymId 让服务端按手机号认账号；若仍鉴权失败，
-  // 再依次用发码时的 ymId、换一张新 token 重试（验证码不因鉴权失败作废）。
-  const loginBody = (ymId: string, token: string) => ({
-    mobilePhone: pending.phone,
+  // 抓包成功链全程同一组真实 ymId + 固定 deviceId + 同一 token 发码/登录，
+  // 登录响应换新 token 后 getAuthToken。beta4-6 用随机/空 ymId 登录能过，
+  // 但换授权被判鉴权失败，说明绑定在登录时按 ymId 建立。
+  // 已学到 ymId 时直接照抓包链走；首次先空 ymId 登录学 id 并持久化，
+  // 再依次试：新 token 换授权、旧 token 换授权、同验证码带真实 ymId 二次登录。
+  const first = await loginOnce(
+    pending,
     verificationCode,
-    schoolCode: SCHOOL_CODE,
-    token,
-    ymId,
+    pending.ymId,
+    pending.token,
+  )
+  const identity: YixiaoyuanIdentity = {
+    ymId: first.ymId,
     deviceId: pending.deviceId,
-    platform: PLATFORM,
-    appVersion: APP_VERSION,
-    appAllVersion: APP_ALL_VERSION,
-    appPlatform: 'Android',
-    osType: 'Android',
-    osVersion: '15',
-    mobileType: 'V2203A',
-    brand: 'vivo',
     clientId: pending.clientId,
-    nt: Date.now(),
-    linkUserId: ymId,
-    invitationCode: '',
-  })
-  const attempts: { ymId: string; token: string }[] = [
-    { ymId: '', token: pending.token },
-    { ymId: pending.ymId, token: pending.token },
+  }
+  await saveYixiaoyuanIdentity(identity)
+
+  const attempts: (() => Promise<{ login: LoginResult }>)[] = [
+    async () => ({ login: first }),
   ]
-  let loginEnv: Envelope | null = null
-  let lastError: Error | null = null
-  for (let i = 0; i < attempts.length; i += 1) {
-    const env = await postJson(
-      `${COMPUS}/login/doLoginByVerificationCode`,
-      loginBody(attempts[i].ymId, attempts[i].token),
+  if (!pending.ymId) {
+    attempts.push(
+      // 旧 token（发码/登录请求那张）换授权。
+      async () => ({ login: { ...first, token: pending.token } }),
+      // 同验证码带真实 ymId 二次登录，token 用首次响应新 token。
+      async () => ({
+        login: await loginOnce(pending, verificationCode, first.ymId, first.token),
+      }),
+      // 二次登录，token 用发码那张。
+      async () => ({
+        login: await loginOnce(pending, verificationCode, first.ymId, pending.token),
+      }),
+      // 二次登录，token 换一张新的。
+      async () => {
+        const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
+        const fresh =
+          typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
+        if (!fresh) throw new Error('登录：获取令牌失败。')
+        return {
+          login: await loginOnce(pending, verificationCode, first.ymId, fresh),
+        }
+      },
     )
+  }
+
+  let lastError: Error | null = null
+  for (const attempt of attempts) {
     try {
-      assertOk(env, '易校园登录失败，请核对验证码后重试。', '登录')
-      loginEnv = env
-      break
+      const { login } = await attempt()
+      const exchanged = await exchangeShiroSession(identity, login.token)
+      const session: YixiaoyuanSession = {
+        ...identity,
+        ymId: exchanged.ymId || identity.ymId,
+        phone: pending.phone,
+        token: login.token,
+        shiroJID: exchanged.shiroJID,
+        userName: pickStr(login.data, ['userName', 'nickName'], exchanged.userName),
+        schoolName: pickStr(login.data, ['schoolName'], exchanged.schoolName),
+        savedAt: Date.now(),
+      }
+      await saveYixiaoyuanSession(session)
+      return session
     } catch (err) {
       lastError = err instanceof Error ? err : new Error('易校园登录失败。')
-      if (!/鉴权失败/.test(lastError.message)) throw lastError
-      if (i === attempts.length - 1) {
-        // 最后一试：换一张新 token 再用空 ymId 登录。
-        const tokenEnv = await postJson(`${COMPUS}/common/token/get`, {})
-        const fresh = typeof tokenEnv.data === 'string' ? tokenEnv.data.trim() : ''
-        if (fresh) {
-          const retryEnv = await postJson(
-            `${COMPUS}/login/doLoginByVerificationCode`,
-            loginBody('', fresh),
-          )
-          assertOk(retryEnv, '易校园登录失败，请核对验证码后重试。', '登录')
-          loginEnv = retryEnv
-        }
-      }
+      if (!/鉴权失败|验证码/.test(lastError.message)) throw lastError
     }
   }
-  if (!loginEnv) throw lastError ?? new Error('易校园登录失败，请重试。')
-  const data = asRecord(loginEnv.data)
-  const token = pickStr(data, ['token'])
-  if (!token) throw new Error('易校园登录失败，未返回登录令牌。')
-
-  // 账号 id 必须从原始文本精确提取：19 位数字经 JSON.parse 会丢精度，
-  // beta5 正是拿丢精度的 ymId 换授权被判「换授权：鉴权失败」。
-  const exactYmId = extractLongId(loginEnv.rawText, [
-    'id',
-    'ymId',
-    'userId',
-    'linkUserId',
-  ])
-  const parsedYmId = pickStr(data, ['id', 'ymId', 'userId', 'linkUserId'])
-  const identity: YixiaoyuanIdentity = {
-    ymId: exactYmId || parsedYmId || pending.ymId,
-    deviceId: pending.deviceId,
-    clientId: pending.clientId,
-  }
-  const exchanged = await exchangeShiroSession(identity, token, [
-    exactYmId,
-    parsedYmId,
-    pending.ymId,
-  ])
-  const session: YixiaoyuanSession = {
-    ...identity,
-    ymId: exchanged.ymId || identity.ymId,
-    phone: pending.phone,
-    token,
-    shiroJID: exchanged.shiroJID,
-    userName: pickStr(data, ['userName', 'nickName'], exchanged.userName),
-    schoolName: pickStr(data, ['schoolName'], exchanged.schoolName),
-    savedAt: Date.now(),
-  }
-  await saveYixiaoyuanSession(session)
-  return session
+  throw new Error(
+    `${lastError?.message ?? '换授权：鉴权失败'}。已记住账号，下次获取验证码将按原链路登录。`,
+  )
 }
 
 async function refreshYixiaoyuanSession(
