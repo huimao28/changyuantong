@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.5",
-  "name": "常院通 v1.3.0-beta.5",
-  "body": "### 更新内容\n- **修复易校园登录「鉴权失败」**：验证码能收到但登录被拒的问题已修，重新获取验证码登录即可。\n- 登录失败提示会标明卡在哪一步（登录/换授权/换会话），方便反馈问题。\n\n### 技术细节\n- 根因：`ymId` 是账号 id（登录响应 `data.id`），不是可随机生成的设备标识；发码带随机 ymId 能过，`doLoginByVerificationCode` 带随机 ymId 被服务端判鉴权失败。改为新设备登录先传空 ymId 让服务端按手机号认账号，鉴权失败时依次用发码 ymId、换新 token 自动重试。\n- `getCodeV2` 改为先手动跟重定向读 302 `Location` 拿 code，拿不到再走跟随重定向兜底，避免跟到 SPA 后丢 code。\n- 发布渠道：Beta `v1.3.0-beta.5`（versionCode 27），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.5",
-  "published_at": "2027-01-02T10:06:41Z",
+  "tag_name": "v1.3.0-beta.6",
+  "name": "常院通 v1.3.0-beta.6",
+  "body": "### 更新内容\n- **修复易校园登录「换授权：鉴权失败」**：验证码登录已能通过，但换热水会话时被拒的问题已修，重新获取验证码登录即可。\n\n### 技术细节\n- 根因：`ymId` 是 19 位账号 id，登录响应 `data.id` 以 JSON 数字返回时经 JS `JSON.parse` 丢精度（超过 2^53），拿改掉几位的 ymId 调 `getAuthToken` 被服务端判鉴权失败。改为保留登录响应原始文本，用正则按字符串精确提取 `id`/`ymId`/`userId`/`linkUserId`，不经数字解析。\n- `getAuthToken` 补齐 `schoolCode`/`appAllVersion`/`clientId`/`linkUserId` 字段；鉴权失败时依次用各候选 ymId 重试，成功用的 ymId 写回 session，`getCodeV2` 的 `unionid` 同步用精确值；`getAuthToken` 返回对象时兼容取 `ymAuthToken`/`authToken`/`token`。\n- 发布渠道：Beta `v1.3.0-beta.6`（versionCode 28），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.6",
+  "published_at": "2027-01-02T10:38:58Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.5.apk",
-      "size": 73829917,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.5/changyuantong-1.3.0-beta.5.apk",
-      "digest": "sha256:85fd495f27cae856f84044989e49a4220a3bb1d49e0ea74c2629b6d8e2f62ca2"
+      "name": "changyuantong-1.3.0-beta.6.apk",
+      "size": 73834013,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.6/changyuantong-1.3.0-beta.6.apk",
+      "digest": "sha256:5844988812a5129d74e7d2dc3e73c9083792773eb9771d08279d251910dc9d79"
     }
   ]
 }
