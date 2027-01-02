@@ -1,18 +1,18 @@
 {
-  "tag_name": "v1.3.0-beta.4",
-  "name": "常院通 v1.3.0-beta.4",
-  "body": "### 更新内容\n- **易校园热水原生接入**：生活页宿舍热水不再只是拉起易校园 App，现在可以在常院通里用手机号加短信验证码自己登录易校园，验证码只在你点「获取验证码」时发送。\n- **查余额、启停出水、看记录**：登录后填水机号即可查余额与预扣金额、开始/结束出水，并查看最近用水记录，点记录可自动填回水机号。充值或异常时仍可一键打开易校园 App。\n\n### 技术细节\n- 新增 `src/services/yixiaoyuan.ts`：按抓包实测链路实现登录前 token、一次性 securityToken、发码、验证码登录、getAuthToken、getCodeV2 换 code、getUser4Authorize 换 shiroJID 会话票；新生成的 ymId/deviceId/clientId 身份可走通登录，登录状态仅存本机 SecureStore。\n- 热水接口走 application.xiaofubao.com 的 ruixin form 接口（getUserInfo 查余额、waterControl 启停、getUserRecord 最近 3 条记录），Cookie shiroJID 显式维护，会话过期自动用登录 token 刷新，刷新失败提示重新登录。\n- 新增 `YixiaoyuanPanel` 并替换生活页原「打开易校园 App」卡片，水机号本地记住；无设备列表接口，水机号由用户填写或点用水记录带入。\n- 发布渠道：Beta `v1.3.0-beta.4`（versionCode 26），GitHub Pre-release，更新清单 beta 通道。\n",
-  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.4",
-  "published_at": "2027-01-02T09:35:04Z",
+  "tag_name": "v1.3.0-beta.5",
+  "name": "常院通 v1.3.0-beta.5",
+  "body": "### 更新内容\n- **修复易校园登录「鉴权失败」**：验证码能收到但登录被拒的问题已修，重新获取验证码登录即可。\n- 登录失败提示会标明卡在哪一步（登录/换授权/换会话），方便反馈问题。\n\n### 技术细节\n- 根因：`ymId` 是账号 id（登录响应 `data.id`），不是可随机生成的设备标识；发码带随机 ymId 能过，`doLoginByVerificationCode` 带随机 ymId 被服务端判鉴权失败。改为新设备登录先传空 ymId 让服务端按手机号认账号，鉴权失败时依次用发码 ymId、换新 token 自动重试。\n- `getCodeV2` 改为先手动跟重定向读 302 `Location` 拿 code，拿不到再走跟随重定向兜底，避免跟到 SPA 后丢 code。\n- 发布渠道：Beta `v1.3.0-beta.5`（versionCode 27），GitHub Pre-release，更新清单 beta 通道。\n",
+  "html_url": "https://github.com/huimao28/changyuantong/releases/tag/v1.3.0-beta.5",
+  "published_at": "2027-01-02T10:06:41Z",
   "prerelease": true,
   "draft": false,
   "quark_url": "https://pan.quark.cn/s/23a2be379a36#/list/share",
   "assets": [
     {
-      "name": "changyuantong-1.3.0-beta.4.apk",
-      "size": 73825821,
-      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.4/changyuantong-1.3.0-beta.4.apk",
-      "digest": "sha256:1e4203282b3816a3dab4dce80af4028ca558a14f334e80dabb26b460b2bdcb49"
+      "name": "changyuantong-1.3.0-beta.5.apk",
+      "size": 73829917,
+      "browser_download_url": "https://github.com/huimao28/changyuantong/releases/download/v1.3.0-beta.5/changyuantong-1.3.0-beta.5.apk",
+      "digest": "sha256:85fd495f27cae856f84044989e49a4220a3bb1d49e0ea74c2629b6d8e2f62ca2"
     }
   ]
 }
