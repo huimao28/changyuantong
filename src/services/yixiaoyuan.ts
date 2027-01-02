@@ -200,6 +200,38 @@ async function postJson(url: string, body: Record<string, unknown>): Promise<Env
   }
 }
 
+async function postJsonWithCookies(
+  url: string,
+  body: Record<string, unknown>,
+): Promise<{ env: Envelope; shiroJID: string }> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20000)
+  try {
+    const res = await expoFetch(url, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {
+        Accept: 'application/json, text/plain, */*',
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    // 可能下发多个 shiroJID，mergeSetCookies 顺序覆盖，取最后一个。
+    const jar = mergeSetCookies({}, extractSetCookies(res))
+    const env = await readEnvelope(res)
+    return { env, shiroJID: jar.shiroJID ?? '' }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('易校园服务器连接超时，请检查网络后重试。')
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function postForm(
   path: string,
   fields: Record<string, string | number>,
@@ -335,14 +367,13 @@ async function exchangeShiroSession(
   if (!ymAuthToken) throw new Error('换授权：未返回授权令牌，请重新登录。')
   const ymId = identity.ymId
 
-  const callbackUrl =
-    `${APPLICATION}/#/water/ruixin/orderList?unionid=${ymId}` +
-    `&schoolCode=${SCHOOL_CODE}`
+  // callbackUrl 用 application 根路径（开源实现 zjutjh/yxy-go 同款，
+  // 同一 ymAppId 已验证）；深链回调会让 ymCode 落在 hash 路由里。
   const query = new URLSearchParams({
     bindSkip: '1',
     authType: '2',
     ymAppId: YM_APP_ID,
-    callbackUrl,
+    callbackUrl: `${APPLICATION}/`,
     unionid: ymId,
     schoolCode: SCHOOL_CODE,
     ymAuthToken,
@@ -350,12 +381,29 @@ async function exchangeShiroSession(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20000)
   let code = ''
+  let serverHint = ''
   try {
     const url = `${AUTH}/authoriz/getCodeV2?${query.toString()}`
-    const extractCode = (raw: string) =>
-      raw.match(/[?&#]code=([0-9a-fA-F]{16,})/)?.[1] ??
-      raw.match(/"code"\s*:\s*"([0-9a-fA-F]{16,})"/)?.[1] ??
-      ''
+    // 302 Location 里参数名是 ymCode（不是 code），值也不保证是纯 hex；
+    // beta7 的正则只认小写 code= 且要求 16 位 hex，必然匹配不到。
+    const extractCode = (raw: string) => {
+      const match =
+        raw.match(/[?&#](?:ymCode|code)=([^&#\s"'<>]+)/) ??
+        raw.match(/"(?:ymCode|code)"\s*:\s*"([^"]+)"/)
+      if (!match) return ''
+      try {
+        return decodeURIComponent(match[1])
+      } catch {
+        return match[1]
+      }
+    }
+    const hintFrom = (html: string) =>
+      html
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^.*?错误\s*/, '')
+        .trim()
+        .slice(0, 40)
     try {
       const manual = await expoFetch(url, {
         method: 'GET',
@@ -368,10 +416,12 @@ async function exchangeShiroSession(
         manual.headers?.get?.('location') ??
         manual.headers?.get?.('Location') ??
         ''
+      const body = await manual.text().catch(() => '')
       code =
         extractCode(location) ||
         extractCode(String((manual as { url?: string }).url ?? '')) ||
-        extractCode(await manual.text().catch(() => ''))
+        extractCode(body)
+      if (!code && body) serverHint = hintFrom(body)
     } catch {
       code = ''
     }
@@ -385,6 +435,7 @@ async function exchangeShiroSession(
       const finalUrl = String((res as { url?: string }).url ?? '')
       const text = await res.text().catch(() => '')
       code = extractCode(finalUrl) || extractCode(text)
+      if (!code && text) serverHint = hintFrom(text) || serverHint
     }
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
@@ -394,12 +445,19 @@ async function exchangeShiroSession(
   } finally {
     clearTimeout(timer)
   }
-  if (!code) throw new Error('换会话：未拿到授权 code，请重新登录。')
+  if (!code) {
+    throw new Error(
+      serverHint
+        ? `换会话：${serverHint}，请重新登录。`
+        : '换会话：未拿到授权 code，请重新登录。',
+    )
+  }
 
-  const { env, shiroJID } = await postForm('/app/login/getUser4Authorize', {
-    code,
-    authType: 2,
-  })
+  // getUser4Authorize 用 JSON 提交（yxy-go 同款），authType 是字符串。
+  const { env, shiroJID } = await postJsonWithCookies(
+    `${APPLICATION}/app/login/getUser4Authorize`,
+    { authType: '2', code },
+  )
   assertOk(env, '换取易校园会话失败，请重新登录。', '换会话')
   if (!shiroJID) {
     throw new Error('易校园未下发会话票，请重新登录。')
