@@ -483,17 +483,28 @@ async function exchangeShiroSession(
   if (!ymAuthToken) throw new Error('换授权：未返回授权令牌，请重新登录。')
   const ymId = identity.ymId
 
-  // callbackUrl 用 application 根路径（开源实现 zjutjh/yxy-go 同款，
-  // 同一 ymAppId 已验证）；深链回调会让 ymCode 落在 hash 路由里。
+  // callbackUrl 用 application 根路径；深链回调会让 ymCode 落在 hash 路由里。
+  // 参数名是 appid 不是 ymAppId，且必须带易校园 WebView UA +
+  // X-Requested-With，否则服务端找不到应用容器，报「容器不存在」
+  // （假 unionid 探针实测：ymAppId/无 UA -> 容器不存在；
+  // appid + UA -> 用户不存在，说明容器已找到。参考开源实现
+  // qingfeng72307/huyuantong 的 YxyClient.exchangeShiroJid）。
   const query = new URLSearchParams({
     bindSkip: '1',
     authType: '2',
-    ymAppId: YM_APP_ID,
+    appid: YM_APP_ID,
     callbackUrl: `${APPLICATION}/`,
     unionid: ymId,
-    schoolCode: SCHOOL_CODE,
-    ymAuthToken,
   })
+  const webViewHeaders = {
+    Accept: 'application/json, text/plain, */*',
+    'User-Agent':
+      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) ' +
+      'Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36 ZJYXYwebviewbroswer ' +
+      `ZJYXYAndroid tourCustomer/yunmaapp.NET/${APP_ALL_VERSION}/${identity.deviceId}`,
+    'X-Requested-With': 'cn.com.yunma.school.app',
+  }
+  void ymAuthToken
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20000)
   let code = ''
@@ -525,7 +536,7 @@ async function exchangeShiroSession(
         method: 'GET',
         credentials: 'omit',
         redirect: 'manual',
-        headers: { Accept: 'application/json, text/plain, */*' },
+        headers: webViewHeaders,
         signal: controller.signal,
       })
       const location =
@@ -545,7 +556,7 @@ async function exchangeShiroSession(
       const res = await expoFetch(url, {
         method: 'GET',
         credentials: 'omit',
-        headers: { Accept: 'application/json, text/plain, */*' },
+        headers: webViewHeaders,
         signal: controller.signal,
       })
       const finalUrl = String((res as { url?: string }).url ?? '')
