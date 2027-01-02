@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unknown-property -- @react-three/fiber intrinsic elements */
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber/native'
 import * as THREE from 'three'
 import { BUILDINGS, COURTS, HILL, LAKE_PTS, ROADS, type BuildingInfo } from './data'
 
@@ -253,7 +253,7 @@ export default function Campus3DScene({
     <Canvas
       shadows
       camera={{ fov: 45, near: 10, far: 5000, position: [600, 600, 600] }}
-      gl={{ antialias: true }}
+      gl={{ antialias: false }}
       onPointerMissed={() => undefined}
     >
       <color attach="background" args={['#cfe4ec']} />
@@ -261,7 +261,7 @@ export default function Campus3DScene({
       <hemisphereLight args={['#ffffff', '#8fa37a', 0.95]} />
       <directionalLight
         position={[500, 800, 300]} intensity={1.9} castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-700} shadow-camera-right={700}
         shadow-camera-top={700} shadow-camera-bottom={-700}
         shadow-camera-near={10} shadow-camera-far={2400} shadow-normalBias={2}

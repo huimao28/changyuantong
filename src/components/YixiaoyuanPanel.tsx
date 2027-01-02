@@ -272,9 +272,11 @@ export function YixiaoyuanPanel({ onOpenApp }: { onOpenApp: () => void }) {
                 <TextInput
                   value={captchaValue}
                   onChangeText={(text) => setCaptchaValue(text.replace(/[^0-9a-zA-Z]/g, '').slice(0, 8))}
-                  placeholder="输入图片里的数字"
+                  placeholder="输入图片里的字符"
                   placeholderTextColor={colors.subtle}
-                  keyboardType="number-pad"
+                  keyboardType="default"
+                  autoCapitalize="none"
+                  autoCorrect={false}
                   style={[styles.input, { flex: 1 }]}
                 />
                 <Image
